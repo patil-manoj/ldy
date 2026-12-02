@@ -57,6 +57,48 @@ async function getRow(storeName, key) {
   );
 }
 
+async function upsertChildRows(client, table, rows, orderId) {
+  if (!rows.length) return;
+
+  const ids = [...new Set(rows.map((row) => row.id).filter((id) => id != null))];
+  const existingIds = new Map();
+
+  if (ids.length) {
+    const { data, error } = await client
+      .from(table)
+      .select('id, order_id')
+      .in('id', ids);
+
+    if (error) throw error;
+
+    for (const row of data) {
+      existingIds.set(String(row.id), String(row.order_id));
+    }
+  }
+
+  const childRows = rows.map((row) => {
+    const childRow = {
+      ...row,
+      order_id: orderId,
+    };
+
+    if (
+      row.id == null
+      || existingIds.get(String(row.id)) !== String(orderId)
+    ) {
+      delete childRow.id;
+    }
+
+    return childRow;
+  });
+
+  const { error } = await client
+    .from(table)
+    .upsert(childRows);
+
+  if (error) throw error;
+}
+
 async function upsertOrder(order) {
   const client = requireSupabase();
 
@@ -82,18 +124,7 @@ async function upsertOrder(order) {
     ['payments', payments],
     ['order_status_history', history],
   ]) {
-    if (rows.length) {
-      const { error: childError } = await client
-        .from(table)
-        .upsert(
-          rows.map((row) => ({
-            ...row,
-            order_id: data.id,
-          }))
-        );
-
-      if (childError) throw childError;
-    }
+    await upsertChildRows(client, table, rows, data.id);
   }
 
   return data.id;
