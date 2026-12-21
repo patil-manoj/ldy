@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowRight, Ban, CheckCircle2, IndianRupee, MessageCircle, Printer, Zap } from 'lucide-react';
-import { getOrder, getSettings, updateOrderStatus, recordPayment } from '../api';
+import { getOrder, getSettings, updateOrderStatus, recordPayment, startPaytmPosPayment, checkPaytmPosOrderStatus } from '../api';
 import { formatMoney, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
 const STATUS_FLOW = ['received', 'picked_up', 'processing', 'ready', 'out_for_delivery', 'delivered'];
@@ -13,7 +13,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState(null);
   const [settings, setSettings] = useState({});
   const [showPayModal, setShowPayModal] = useState(false);
-  const [payForm, setPayForm] = useState({ amount: '', mode: 'cash', reference: '', received_by: '' });
+  const [payForm, setPayForm] = useState({ amount: '', mode: 'cash', reference: '', received_by: '' });\n  const [checkingPos, setCheckingPos] = useState(false);\n  const [posStatus, setPosStatus] = useState('');
 
   const load = () => getOrder(id).then(setOrder).catch(console.error);
   useEffect(() => { load(); }, [id]);
@@ -38,12 +38,41 @@ export default function OrderDetail() {
   const handlePayment = async () => {
     if (!payForm.amount || Number(payForm.amount) <= 0) return toast.error('Enter a valid amount');
     try {
-      await recordPayment(order.id, { ...payForm, amount: Number(payForm.amount) });
-      toast.success('Payment recorded');
-      setShowPayModal(false);
-      setPayForm({ amount: '', mode: 'cash', reference: '', received_by: '' });
-      load();
+      if (payForm.mode === 'upi') {
+        const started = await startPaytmPosPayment(order.id, Number(payForm.amount));
+        setPosStatus(started.status || 'pending');
+        setShowPayModal(false);
+        toast.success('Payment request sent to Paytm POS. The amount remains due until confirmation.');
+      } else {
+        await recordPayment(order.id, { ...payForm, amount: Number(payForm.amount) });
+        toast.success('Payment recorded');
+        setShowPayModal(false);
+        setPayForm({ amount: '', mode: 'cash', reference: '', received_by: '' });
+        load();
+      }
     } catch (e) { toast.error(e.message); }
+  };
+
+  const handlePaytmStatusCheck = async () => {
+    setCheckingPos(true);
+    try {
+      const result = await checkPaytmPosOrderStatus(order.id);
+      setPosStatus(result.status || 'not_found');
+      if (result.status === 'success') {
+        toast.success('Paytm confirmed the payment');
+        load();
+      } else if (result.status === 'pending') {
+        toast('Paytm payment is still pending. Do not collect the same amount again.');
+      } else if (result.status === 'failed') {
+        toast.error('Paytm reports that the payment failed. The amount remains due.');
+      } else {
+        toast('No Paytm POS transaction was found for this order.');
+      }
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setCheckingPos(false);
+    }
   };
 
   const nextStatus = currentIdx >= 0 && currentIdx < STATUS_FLOW.length - 1 ? STATUS_FLOW[currentIdx + 1] : null;
@@ -107,6 +136,11 @@ export default function OrderDetail() {
               <IndianRupee size={17} aria-hidden="true" /> Record payment
             </button>
           )}
+          {order.amount_due > 0 && order.status !== 'cancelled' && (
+            <button className="btn btn--ghost no-print" onClick={handlePaytmStatusCheck} disabled={checkingPos}>
+              {checkingPos ? 'Checking Paytm…' : 'Check Paytm status'}
+            </button>
+          )}
           <button className="btn btn--whatsapp no-print" onClick={handleWhatsApp}><MessageCircle size={17} aria-hidden="true" /> Send on WhatsApp</button>
           <button className="btn btn--ghost no-print" onClick={() => window.print()}><Printer size={17} aria-hidden="true" /> Print receipt</button>
         </div>
@@ -155,6 +189,7 @@ export default function OrderDetail() {
           <div className="detail-row"><span className="detail-row__label">Paid</span><span className="detail-row__value">₹{order.amount_paid.toLocaleString('en-IN')}</span></div>
           <div className="detail-row"><span className="detail-row__label">Due</span><span className="detail-row__value" style={{ color: order.amount_due > 0 ? '#dc2626' : '#059669' }}>₹{order.amount_due.toLocaleString('en-IN')}</span></div>
           {order.payment_mode && <div className="detail-row"><span className="detail-row__label">Mode</span><span className="detail-row__value">{order.payment_mode}</span></div>}
+          {posStatus && posStatus !== 'not_found' && <div className="detail-row"><span className="detail-row__label">Paytm POS</span><span className="detail-row__value">{posStatus}</span></div>}
         </div>
       </div>
 
@@ -309,7 +344,7 @@ export default function OrderDetail() {
               </select>
             </div>
             <div className="form-group">
-              <label>Reference (UPI ID / Transaction #)</label>
+              <label>Reference (for manual cash/card entries)</label>
               <input className="form-input" value={payForm.reference} onChange={e => setPayForm(f => ({ ...f, reference: e.target.value }))} />
             </div>
             <div className="form-group">
