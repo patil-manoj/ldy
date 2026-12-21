@@ -17,6 +17,10 @@ create table if not exists public.paytm_pos_transactions (
 create index if not exists paytm_pos_transactions_order_idx
   on public.paytm_pos_transactions(order_id, created_at desc);
 
+create unique index if not exists paytm_pos_one_pending_per_order_idx
+  on public.paytm_pos_transactions(order_id)
+  where status = 'pending';
+
 alter table public.paytm_pos_transactions enable row level security;
 
 create or replace function public.settle_paytm_pos_payment(
