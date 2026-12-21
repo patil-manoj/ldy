@@ -32,7 +32,7 @@ const NAV_GROUPS = [
   {
     label: 'Workspace',
     items: [
-      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+      // { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/orders/new', icon: ReceiptText, label: 'New bill', primary: true },
       { to: '/orders', icon: ClipboardList, label: 'Orders' },
       { to: '/customers', icon: Users, label: 'Customers' },
@@ -42,7 +42,7 @@ const NAV_GROUPS = [
     label: 'Business',
     items: [
       { to: '/expenses', icon: WalletCards, label: 'Expenses' },
-      { to: '/reports', icon: BarChart3, label: 'Reports' },
+      // { to: '/reports', icon: BarChart3, label: 'Reports' },
     ],
   },
   {
@@ -87,9 +87,9 @@ export default function App() {
                 <small>Billing desk</small>
               </span>
             </div>
-            <button className="icon-button sidebar__close" type="button" onClick={() => setNavOpen(false)} aria-label="Close navigation">
+            {/* <button className="icon-button sidebar__close" type="button" onClick={() => setNavOpen(false)} aria-label="Close navigation">
               <X size={21} aria-hidden="true" />
-            </button>
+            </button> */}
           </div>
 
           <nav className="sidebar__nav" aria-label="Main navigation">
