@@ -26,6 +26,8 @@ import {
   getSettings,
   lookupCustomer,
   recordPayment,
+  startPaytmPosPayment,
+  checkPaytmPosPayment,
 } from '../api';
 import { formatMoney, roundCurrency, SERVICES, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
