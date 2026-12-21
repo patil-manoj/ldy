@@ -1,5 +1,6 @@
 import {
   amountInPaise,
+  corsHeaders,
   getServiceClient,
   isCorsPreflight,
   jsonResponse,
@@ -41,6 +42,14 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (existing) {
+      if (Math.round(Number(existing.amount) * 100) !== amountPaise) {
+        return jsonResponse({
+          error: "A different Paytm payment is already pending for this order. Check its status before starting another amount.",
+          status: "pending",
+          merchant_transaction_id: existing.merchant_transaction_id,
+          amount: Number(existing.amount),
+        }, 409);
+      }
       return jsonResponse({
         status: "pending",
         merchant_transaction_id: existing.merchant_transaction_id,
