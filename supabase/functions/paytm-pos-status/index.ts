@@ -1,4 +1,5 @@
 import {
+  corsHeaders,
   getServiceClient,
   isCorsPreflight,
   jsonResponse,
