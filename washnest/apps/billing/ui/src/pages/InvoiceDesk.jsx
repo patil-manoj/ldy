@@ -220,6 +220,10 @@ export default function InvoiceDesk() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!orderOptions.token_number.trim()) {
+      toast.error('Token number is required');
+      return;
+    }
     if (!customer) {
       toast.error('Select or create a customer first');
       return;
@@ -468,12 +472,10 @@ export default function InvoiceDesk() {
                     <label htmlFor="staff-notes">Staff note</label>
                     <input id="staff-notes" className="form-input" placeholder="Visible only to staff" value={orderOptions.staff_notes} onChange={(event) => setOrderOptions((options) => ({ ...options, staff_notes: event.target.value }))} />
                   </div>
-                  {settings.token_number_enabled !== 'false' && (
-                    <div className="form-group">
-                      <label htmlFor="token-number">Token number <span className="field-hint">optional · internal</span></label>
-                      <input id="token-number" className="form-input" placeholder="e.g. 42 or rack A-12" value={orderOptions.token_number} onChange={(event) => setOrderOptions((options) => ({ ...options, token_number: event.target.value }))} />
-                    </div>
-                  )}
+                  <div className="form-group">
+                    <label htmlFor="token-number">Token number <span aria-hidden="true">*</span></label>
+                    <input id="token-number" className="form-input" placeholder="Enter token number" value={orderOptions.token_number} onChange={(event) => setOrderOptions((options) => ({ ...options, token_number: event.target.value }))} required />
+                  </div>
                 </div>
               </div>
             </details>
@@ -491,12 +493,10 @@ export default function InvoiceDesk() {
               <strong>{customer?.name || 'Select a customer'}</strong>
               {customer && <small>{customer.phone}</small>}
             </div>
-            {settings.token_number_enabled !== 'false' && (
-              <div className="bill-preview__token">
-                <div><strong>Internal token</strong><small>Never shown on customer receipts or WhatsApp</small></div>
-                <input aria-label="Internal token number" className="form-input" placeholder="Optional" value={orderOptions.token_number} onChange={(event) => setOrderOptions((options) => ({ ...options, token_number: event.target.value }))} />
-              </div>
-            )}
+            <div className="bill-preview__token">
+              <div><strong>Internal token *</strong><small>Never shown on customer receipts or WhatsApp</small></div>
+              <input aria-label="Internal token number" className="form-input" placeholder="Enter token number" value={orderOptions.token_number} onChange={(event) => setOrderOptions((options) => ({ ...options, token_number: event.target.value }))} required />
+            </div>
 
             <div className="bill-lines">
               <div className="bill-lines__heading"><h2 id="bill-preview-heading">Bill items</h2><span>{items.length}</span></div>
