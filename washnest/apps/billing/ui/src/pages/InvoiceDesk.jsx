@@ -26,6 +26,8 @@ import {
   getSettings,
   lookupCustomer,
   recordPayment,
+  startPaytmPosPayment,
+  checkPaytmPosPayment,
 } from '../api';
 import { formatMoney, roundCurrency, SERVICES, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
@@ -55,7 +57,7 @@ export default function InvoiceDesk() {
   const [settings, setSettings] = useState({});
   const [selectedService, setSelectedService] = useState('wash_fold');
   const [itemSearch, setItemSearch] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);\n  const [paymentMessage, setPaymentMessage] = useState('');
 
   const [phone, setPhone] = useState('');
   const [customer, setCustomer] = useState(null);
@@ -255,7 +257,31 @@ export default function InvoiceDesk() {
         items,
       });
 
-      if (amountPaid > 0) {
+      if (amountPaid > 0 && payment.mode === 'upi') {
+        try {
+          setPaymentMessage('Sending payment request to Paytm POS…');
+          const started = await startPaytmPosPayment(order.id, amountPaid);
+          let result = started;
+
+          if (result.status === 'pending') {
+            setPaymentMessage('Waiting for customer to complete UPI payment on the terminal…');
+            for (let attempt = 0; attempt < 30 && result.status === 'pending'; attempt += 1) {
+              await new Promise((resolve) => window.setTimeout(resolve, 3000));
+              result = await checkPaytmPosPayment(started.merchant_transaction_id);
+            }
+          }
+
+          if (result.status === 'success') {
+            toast.success('Paytm payment confirmed');
+          } else if (result.status === 'failed') {
+            toast.error('Paytm payment failed. The bill remains unpaid for this amount.');
+          } else {
+            toast('Paytm payment is still pending. Check its status from the order page.');
+          }
+        } catch (error) {
+          toast.error(`Bill created; Paytm payment was not confirmed: ${error.message}`);
+        }
+      } else if (amountPaid > 0) {
         try {
           await recordPayment(order.id, {
             amount: amountPaid,
@@ -567,7 +593,7 @@ export default function InvoiceDesk() {
 
             <button className="btn btn--primary btn--create" type="submit" disabled={submitting || !customer || items.length === 0}>
               <ReceiptText size={19} aria-hidden="true" />
-              {submitting ? 'Creating bill…' : `Create bill · ${formatMoney(total)}`}
+              {submitting ? (paymentMessage || 'Creating bill…') : `Create bill · ${formatMoney(total)}`}
             </button>
             <p className="bill-preview__hint">Print or send on WhatsApp after creating the bill.</p>
           </aside>

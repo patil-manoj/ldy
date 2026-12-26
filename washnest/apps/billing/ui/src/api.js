@@ -495,6 +495,41 @@ export async function recordPayment(orderId, body) {
   return payment;
 }
 
+export async function startPaytmPosPayment(orderId, amount) {
+  if (!isSupabaseConfigured) {
+    throw new Error('Paytm POS payments require the Supabase-connected billing system');
+  }
+  const client = requireSupabase();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!sessionData.session) throw new Error('Unlock admin access before starting a Paytm POS payment');
+
+  const { data, error } = await client.functions.invoke('paytm-pos-sale', {
+    body: { order_id: orderId, amount: roundMoney(amount) },
+  });
+  if (error) throw error;
+  if (!data) throw new Error('Paytm POS did not return a response');
+  return data;
+}
+
+export async function checkPaytmPosPayment(merchantTransactionId) {
+  if (!isSupabaseConfigured) throw new Error('Paytm POS requires Supabase');
+  const { data, error } = await requireSupabase().functions.invoke('paytm-pos-status', {
+    body: { merchant_transaction_id: merchantTransactionId },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function checkPaytmPosOrderStatus(orderId) {
+  if (!isSupabaseConfigured) throw new Error('Paytm POS requires Supabase');
+  const { data, error } = await requireSupabase().functions.invoke('paytm-pos-status', {
+    body: { order_id: orderId },
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function getPriceList(params = {}) {
   const database = await getDatabase();
   let prices = await database.getAll('prices');
