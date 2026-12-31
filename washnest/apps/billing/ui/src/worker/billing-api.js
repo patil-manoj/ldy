@@ -196,7 +196,7 @@ function money(value) {
 async function expandedOrders(env, orderRows) {
   if (!orderRows.length) return [];
   const chunks = [];
-  for (let index = 0; index < orderRows.length; index += 150) chunks.push(orderRows.slice(index, index + 150));
+  for (let index = 0; index < orderRows.length; index += 400) chunks.push(orderRows.slice(index, index + 400));
   const results = [];
   for (const chunk of chunks) {
     const ids = chunk.map((order) => order.id);

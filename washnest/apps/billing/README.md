@@ -200,7 +200,7 @@ Never commit \`.dev.vars\`. Add the Vite \`VITE_\` values to a local \`.env\` fi
 
 - Pages static asset requests are free and unlimited when \`_routes.json\` excludes static paths from Function invocation.
 - Pages Function requests share the Workers Free quota of 100,000 requests per day.
-- The Free plan has a 10 ms CPU limit and 50 subrequests per invocation.
+- The Free plan has a 10 ms CPU limit and 50 external subrequests per invocation. Order history is fetched in batches to keep backup requests below this limit for normal single-shop datasets.
 - The daily quota resets at midnight UTC.
 - Supabase database, bandwidth and project quotas are separate from Cloudflare's limits.
 
