@@ -138,7 +138,7 @@ These \`VITE_\` variables are embedded in the browser build. They must never con
 
 ### Pages Function secrets
 
-Under the Pages project's **Settings → Functions → Variables and Secrets** (or the current Runtime Variables/Secrets section), add the following for Production and Preview:
+Under the Pages project's **Settings → Variables and Secrets → Add**, add the following for both Production and Preview environments. Choose **Encrypt** for the service-role key so it is stored as a secret:
 
 | Secret / variable | Value |
 | --- | --- |
