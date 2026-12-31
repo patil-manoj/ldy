@@ -32,7 +32,7 @@ const NAV_GROUPS = [
   {
     label: 'Workspace',
     items: [
-      // { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/orders/new', icon: ReceiptText, label: 'New bill', primary: true },
       { to: '/orders', icon: ClipboardList, label: 'Orders' },
       { to: '/customers', icon: Users, label: 'Customers' },
@@ -42,7 +42,7 @@ const NAV_GROUPS = [
     label: 'Business',
     items: [
       { to: '/expenses', icon: WalletCards, label: 'Expenses' },
-      // { to: '/reports', icon: BarChart3, label: 'Reports' },
+      { to: '/reports', icon: BarChart3, label: 'Reports' },
     ],
   },
   {
@@ -67,6 +67,7 @@ export default function App() {
     items: group.items.filter((item) => {
       if (role === 'staff' && !['/orders'].includes(item.to)) return false;
       if (role === 'staff' && item.to === '/orders/new') return false;
+      if (item.to === '/dashboard' || item.to === '/reports') return canManage;
       if (item.to === '/expenses') return canManage;
       if (item.to === '/admin/bills' || item.to === '/prices') return canManage;
       if (item.to === '/settings') return isOwner;
