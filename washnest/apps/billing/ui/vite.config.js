@@ -15,34 +15,19 @@ export default defineConfig({
       manifest: {
         name: 'Wash Nest Billing Desk',
         short_name: 'Wash Nest',
-        description: 'Offline billing and order management for Wash Nest.',
+        description: 'Cloud billing and laundry order management for Wash Nest.',
         theme_color: '#172554',
         background_color: '#f8fafc',
         display: 'standalone',
         start_url: '/',
         scope: '/',
         icons: [
-          {
-            src: '/favicon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: '/favicon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable',
-          },
+          { src: '/favicon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/favicon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
     }),
   ],
-  server: {
-    port: 5173,
-  },
-  build: {
-    outDir: '../static',
-    emptyOutDir: true,
-  },
+  server: { port: 5173 },
+  build: { outDir: 'dist', emptyOutDir: true },
 });

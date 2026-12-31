@@ -1,0 +1,35 @@
+name: Wash Nest Billing CI
+
+on:
+  pull_request:
+    paths:
+      - "washnest/apps/billing/**"
+      - "supabase/**"
+      - ".github/workflows/washnest-billing.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "washnest/apps/billing/**"
+      - "supabase/**"
+      - ".github/workflows/washnest-billing.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: washnest/apps/billing/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: washnest/apps/billing/ui/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
