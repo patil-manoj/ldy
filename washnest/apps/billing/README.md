@@ -40,7 +40,7 @@ Offline billing is not enabled. The PWA may open its cached interface without a 
 
 ## Important rollout warning
 
-The existing direct-to-Supabase frontend is incompatible with the security migration below. The migration revokes browser access to business tables. Back up the existing database first, deploy the new Cloudflare build, and apply the migration as part of one coordinated cutover. Do not run the migration while staff are still using the old Netlify/direct-Supabase application.
+The existing direct-to-Supabase frontend is incompatible with the security migration below. The migration revokes browser access to business tables. Prepare the Cloudflare Pages project and deploy the PR branch to a preview URL first, including its Preview variables and secrets. Then back up the database, apply the migration, provision the owner staff profile, and validate the preview URL. The old Netlify/direct-Supabase application stops working as soon as the migration is applied. Do not apply the migration until the Cloudflare preview deployment is ready.
 
 ## 1. Back up the existing business data
 
@@ -126,7 +126,7 @@ The Pages Functions source is in the \`functions\` directory. The generated \`di
 
 ### Frontend build variables
 
-Add these under **Settings → Environment variables → Production** and Preview as appropriate:
+Add these under **Settings → Variables and Secrets** for both **Production** and **Preview** environments. Preview variables are required for the PR branch deployment used during cutover:
 
 | Variable | Value |
 | --- | --- |
