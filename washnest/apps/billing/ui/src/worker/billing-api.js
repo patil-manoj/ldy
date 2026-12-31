@@ -43,11 +43,16 @@ async function dbRequest(env, table, options) {
   Object.entries(opts.query || {}).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   });
+  const serviceKey = cfg.SUPABASE_SERVICE_ROLE_KEY;
   const headers = {
-    apikey: cfg.SUPABASE_SERVICE_ROLE_KEY,
-    Authorization: "Bearer " + cfg.SUPABASE_SERVICE_ROLE_KEY,
+    apikey: serviceKey,
     Accept: "application/json"
   };
+  // New sb_secret keys are API keys, not JWTs: send them only as apikey.
+  // Legacy service_role keys are JWTs and may also be used as Bearer tokens.
+  if (!serviceKey.startsWith("sb_secret_")) {
+    headers.Authorization = "Bearer " + serviceKey;
+  }
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.prefer) headers.Prefer = opts.prefer;
   if (opts.range) {
@@ -118,14 +123,12 @@ async function exactCount(env, table, query) {
   Object.entries(Object.assign({ select: "id" }, query || {})).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   });
-  const response = await fetch(url.toString(), {
-    method: "HEAD",
-    headers: {
-      apikey: cfg.SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: "Bearer " + cfg.SUPABASE_SERVICE_ROLE_KEY,
-      Prefer: "count=exact"
-    }
-  });
+  const serviceKey = cfg.SUPABASE_SERVICE_ROLE_KEY;
+  const headers = { apikey: serviceKey, Prefer: "count=exact" };
+  if (!serviceKey.startsWith("sb_secret_")) {
+    headers.Authorization = "Bearer " + serviceKey;
+  }
+  const response = await fetch(url.toString(), { method: "HEAD", headers });
   if (!response.ok) throw new HttpError(500, "Could not count billing records.");
   const range = response.headers.get("content-range") || "";
   const total = range.split("/").pop();

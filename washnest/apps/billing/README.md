@@ -131,7 +131,7 @@ Add these under **Settings → Variables and Secrets** for both **Production** a
 | Variable | Value |
 | --- | --- |
 | \`VITE_SUPABASE_URL\` | Your Supabase project URL |
-| \`VITE_SUPABASE_ANON_KEY\` | Supabase public anon/publishable key |
+| \`VITE_SUPABASE_ANON_KEY\` | Supabase publishable key (\`sb_publishable_...\`) or legacy anon key |
 | \`VITE_SUPABASE_ADMIN_EMAIL\` | Optional legacy default email; the sign-in screen accepts the staff email |
 
 These \`VITE_\` variables are embedded in the browser build. They must never contain a service-role key.
@@ -143,10 +143,10 @@ Under the Pages project's **Settings → Variables and Secrets → Add**, add th
 | Secret / variable | Value |
 | --- | --- |
 | \`SUPABASE_URL\` | Same Supabase project URL |
-| \`SUPABASE_ANON_KEY\` | Supabase public anon/publishable key |
-| \`SUPABASE_SERVICE_ROLE_KEY\` | Supabase service-role secret key |
+| \`SUPABASE_ANON_KEY\` | Supabase publishable key (\`sb_publishable_...\`) or legacy anon key |
+| \`SUPABASE_SERVICE_ROLE_KEY\` | Supabase Secret API key (\`sb_secret_...\`, recommended) or legacy \`service_role\` JWT |
 
-Mark \`SUPABASE_SERVICE_ROLE_KEY\` as a secret. Never add it to a \`VITE_\` variable, frontend file, GitHub Actions variable, or committed \`.env\` file.
+Mark \`SUPABASE_SERVICE_ROLE_KEY\` as an encrypted secret. The Worker supports both new \`sb_secret_...\` keys (sent only in the \`apikey\` header) and legacy \`service_role\` JWTs (sent as \`apikey\` and Bearer). Never add it to a \`VITE_\` variable, frontend file, GitHub Actions variable, or committed \`.env\` file.
 
 Redeploy after setting the build variables. Pages Function runtime secrets are available to the server-side Function and do not need to be rebuilt into the browser bundle.
 
