@@ -295,6 +295,7 @@ declare
   v_info jsonb;
   v_status text;
   v_code text;
+  v_code_text text;
   v_success boolean;
   v_failed boolean;
   v_payment_id bigint;
@@ -305,9 +306,12 @@ begin
 
   v_info := coalesce(p_response->'body'->'resultInfo', p_response->'resultInfo', '{}'::jsonb);
   v_status := upper(coalesce(v_info->>'resultStatus', ''));
-  v_code := upper(coalesce(v_info->>'resultCodeId', v_info->>'resultCode', ''));
-  v_success := v_status in ('S', 'SUCCESS') or v_code in ('0000', 'SUCCESS');
-  v_failed := v_status in ('F', 'FAILED', 'FAIL') or v_code in ('0011', '0090', '0180', '0330', '0404');
+  v_code := upper(coalesce(v_info->>'resultCodeId', ''));
+  v_code_text := upper(coalesce(v_info->>'resultCode', ''));
+  v_success := v_status in ('S', 'SUCCESS') or v_code = '0000' or v_code_text = 'SUCCESS';
+  v_failed := v_status in ('F', 'FAILED', 'FAIL')
+    or v_code in ('0011', '0090', '0180', '0330', '0404')
+    or v_code_text in ('FAILED', 'FAIL');
 
   if p_is_void then
     if v_txn.status <> 'void_pending' then
