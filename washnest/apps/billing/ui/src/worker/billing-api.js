@@ -223,6 +223,31 @@ function paytmResponseDetails(payload) {
   };
 }
 
+function publicPaytmTransaction(transaction) {
+  if (!transaction) return null;
+  return {
+    id: transaction.id,
+    order_id: transaction.order_id,
+    payment_id: transaction.payment_id,
+    merchant_transaction_id: transaction.merchant_transaction_id,
+    merchant_reference_no: transaction.merchant_reference_no,
+    transaction_datetime: transaction.transaction_datetime,
+    amount: transaction.amount,
+    status: transaction.status,
+    paytm_result_status: transaction.paytm_result_status,
+    paytm_result_code: transaction.paytm_result_code,
+    paytm_message: transaction.paytm_message,
+    status_checked_at: transaction.status_checked_at,
+    void_requested_at: transaction.void_requested_at,
+    completed_at: transaction.completed_at,
+    voided_at: transaction.voided_at,
+    created_at: transaction.created_at,
+    updated_at: transaction.updated_at,
+    status_check_error: transaction.status_check_error,
+    status_check_pending: transaction.status_check_pending
+  };
+}
+
 async function paytmTransactionForOrder(env, orderId, transactionId) {
   const found = await rows(env, "paytm_pos_transactions", {
     id: "eq." + positiveId(transactionId),
@@ -278,7 +303,7 @@ async function expandedOrders(env, orderRows) {
           status: voidedPaymentIds.has(String(payment.id)) ? "voided" : (payment.status || "captured")
         })),
         status_history: historyMap.get(String(order.id)) || [],
-        paytm_pos_transactions: posTransactionMap.get(String(order.id)) || []
+        paytm_pos_transactions: (posTransactionMap.get(String(order.id)) || []).map(publicPaytmTransaction)
       });
       delete result.customers;
       return result;
@@ -663,7 +688,7 @@ async function handleApi(request, env, user, staff) {
         p_transaction_datetime: transactionDateTime
       });
       const transaction = created?.transaction || created;
-      if (!created?.created) return json(transaction);
+      if (!created?.created) return json(publicPaytmTransaction(transaction));
 
       const saleBody = {
         paytmMid: config.mid,
@@ -686,7 +711,7 @@ async function handleApi(request, env, user, staff) {
           p_response: response,
           p_actor: actor
         });
-        return json(updated, saleStatus === "failed" ? 200 : 202);
+        return json(publicPaytmTransaction(updated), saleStatus === "failed" ? 200 : 202);
       } catch (error) {
         const updated = await rpc(env, "set_washnest_paytm_pos_sale_response", {
           p_transaction_id: transaction.id,
@@ -694,7 +719,7 @@ async function handleApi(request, env, user, staff) {
           p_response: { networkError: true, message: String(error.message || "Paytm request outcome is unknown").slice(0, 500) },
           p_actor: actor
         });
-        return json(updated, 202);
+        return json(publicPaytmTransaction(updated), 202);
       }
     }
 
@@ -703,7 +728,7 @@ async function handleApi(request, env, user, staff) {
       const orderId = positiveId(path[1]);
       const transaction = await paytmTransactionForOrder(env, orderId, path[3]);
       const isVoid = transaction.status === "void_pending";
-      if (!isVoid && ["success", "failed", "voided"].includes(transaction.status)) return json(transaction);
+      if (!isVoid && ["success", "failed", "voided"].includes(transaction.status)) return json(publicPaytmTransaction(transaction));
       const config = requirePaytmConfig(env);
 
       try {
@@ -735,13 +760,13 @@ async function handleApi(request, env, user, staff) {
           p_actor: actor,
           p_is_void: isVoid
         });
-        return json(updated);
+        return json(publicPaytmTransaction(updated));
       } catch (error) {
-        return json({
+        return json(publicPaytmTransaction({
           ...transaction,
           status_check_error: String(error.message || "Status enquiry failed").slice(0, 300),
           status_check_pending: true
-        }, 202);
+        }), 202);
       }
     }
 
@@ -773,7 +798,7 @@ async function handleApi(request, env, user, staff) {
           p_response: response,
           p_actor: actor
         });
-        return json(updated, voidStatus === "failed" ? 200 : 202);
+        return json(publicPaytmTransaction(updated), voidStatus === "failed" ? 200 : 202);
       } catch (error) {
         const updated = await rpc(env, "set_washnest_paytm_pos_void_response", {
           p_transaction_id: transaction.id,
@@ -781,7 +806,7 @@ async function handleApi(request, env, user, staff) {
           p_response: { networkError: true, message: String(error.message || "Paytm void outcome is unknown").slice(0, 500) },
           p_actor: actor
         });
-        return json(updated, 202);
+        return json(publicPaytmTransaction(updated), 202);
       }
     }
   }
