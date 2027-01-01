@@ -2,7 +2,16 @@ import { useEffect, useState } from 'react';
 import { useLocation, useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowRight, Ban, CheckCircle2, IndianRupee, MessageCircle, Printer, Zap } from 'lucide-react';
-import { getOrder, getSettings, updateOrderStatus, recordPayment } from '../api';
+import {
+  getOrder,
+  getSettings,
+  getPaytmPOSConfig,
+  updateOrderStatus,
+  recordPayment,
+  startPaytmPOSPayment,
+  checkPaytmPOSStatus,
+  voidPaytmPOSPayment,
+} from '../api';
 import { formatMoney, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
 const STATUS_FLOW = ['received', 'picked_up', 'processing', 'ready', 'out_for_delivery', 'delivered'];
@@ -14,6 +23,7 @@ export default function OrderDetail() {
   const [settings, setSettings] = useState({});
   const [showPayModal, setShowPayModal] = useState(false);
   const [payForm, setPayForm] = useState({ amount: '', mode: 'cash', reference: '', received_by: '' });
+  const [paytmPosEnabled, setPaytmPosEnabled] = useState(false);
 
   const load = () => getOrder(id).then(setOrder).catch(console.error);
   useEffect(() => { load(); }, [id]);
@@ -21,7 +31,33 @@ export default function OrderDetail() {
     getSettings()
       .then((settingList) => setSettings(settingsToObject(settingList)))
       .catch(console.error);
+    getPaytmPOSConfig()
+      .then((config) => setPaytmPosEnabled(Boolean(config.enabled)))
+      .catch(() => setPaytmPosEnabled(false));
   }, []);
+
+  useEffect(() => {
+    if (!order?.id) return undefined;
+    const pending = (order.paytm_pos_transactions || []).find((transaction) =>
+      ['initiating', 'accepted', 'pending', 'unknown', 'void_pending'].includes(transaction.status)
+    );
+    if (!pending) return undefined;
+    const isVoid = pending.status === 'void_pending';
+    const lastCheck = isVoid
+      ? (pending.status_checked_at || pending.void_requested_at || pending.created_at)
+      : (pending.status_checked_at || pending.created_at);
+    const dueAt = new Date(lastCheck).getTime() + 10000;
+    const timer = setTimeout(async () => {
+      try {
+        await checkPaytmPOSStatus(order.id, pending.id);
+      } catch (error) {
+        console.warn('Paytm POS status enquiry will be retried', error);
+      } finally {
+        load();
+      }
+    }, Math.max(0, dueAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [order?.id, order?.paytm_pos_transactions]);
 
   if (!order) return <p>Loading…</p>;
 
@@ -38,12 +74,38 @@ export default function OrderDetail() {
   const handlePayment = async () => {
     if (!payForm.amount || Number(payForm.amount) <= 0) return toast.error('Enter a valid amount');
     try {
-      await recordPayment(order.id, { ...payForm, amount: Number(payForm.amount) });
-      toast.success('Payment recorded');
+      if (payForm.mode === 'paytm_pos') {
+        await startPaytmPOSPayment(order.id, Number(payForm.amount));
+        toast.success('Paytm POS request sent. Confirm the payment on the terminal.');
+      } else {
+        await recordPayment(order.id, { ...payForm, amount: Number(payForm.amount) });
+        toast.success('Payment recorded');
+      }
       setShowPayModal(false);
       setPayForm({ amount: '', mode: 'cash', reference: '', received_by: '' });
       load();
     } catch (e) { toast.error(e.message); }
+  };
+
+  const handlePaytmStatusCheck = async (transaction) => {
+    try {
+      await checkPaytmPOSStatus(order.id, transaction.id);
+      load();
+    } catch (error) {
+      toast.error(error.message);
+    }
+  };
+
+  const handlePaytmVoid = async (transaction) => {
+    const confirmed = window.confirm('Void this successful Paytm POS transaction? The bill balance will be restored only after Paytm confirms the void.');
+    if (!confirmed) return;
+    try {
+      await voidPaytmPOSPayment(order.id, transaction.id);
+      toast.success('Void request sent. Waiting for Paytm confirmation.');
+      load();
+    } catch (error) {
+      toast.error(error.message);
+    }
   };
 
   const nextStatus = currentIdx >= 0 && currentIdx < STATUS_FLOW.length - 1 ? STATUS_FLOW[currentIdx + 1] : null;
@@ -106,7 +168,7 @@ export default function OrderDetail() {
             <span className="text-muted" role="note">A paid order needs a recorded refund before cancellation.</span>
           )}
           {order.payment_status !== 'paid' && order.status !== 'cancelled' && (
-            <button className="btn btn--success" onClick={() => { setPayForm(f => ({ ...f, amount: String(order.amount_due) })); setShowPayModal(true); }}>
+            <button className="btn btn--success" onClick={() => { setPayForm(f => ({ ...f, amount: String(order.amount_due), mode: 'cash' })); setShowPayModal(true); }}>
               <IndianRupee size={17} aria-hidden="true" /> Record payment
             </button>
           )}
@@ -120,6 +182,57 @@ export default function OrderDetail() {
           <CheckCircle2 size={19} aria-hidden="true" />
           <span><strong>Bill created successfully.</strong> It is ready to print or send to {order.customer?.name}.</span>
         </div>
+      )}
+
+      {(order.paytm_pos_transactions || []).length > 0 && (
+        <section className="card paytm-pos-panel no-print" aria-labelledby="paytm-pos-heading">
+          <div className="paytm-pos-panel__heading">
+            <div>
+              <h3 id="paytm-pos-heading">Paytm POS transactions</h3>
+              <p>Terminal payments are added to the bill only after Paytm status enquiry confirms success.</p>
+            </div>
+          </div>
+          <div className="paytm-pos-list">
+            {[...(order.paytm_pos_transactions || [])].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).map((transaction) => {
+              const stateLabel = transaction.status.replace(/_/g, ' ');
+              const sameBusinessDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(transaction.created_at))
+                === new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+              const pending = ['initiating', 'accepted', 'pending', 'unknown', 'void_pending'].includes(transaction.status);
+              return (
+                <div className="paytm-pos-row" key={transaction.id}>
+                  <div className="paytm-pos-row__details">
+                    <strong>₹{Number(transaction.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <span>Txn {transaction.merchant_transaction_id}</span>
+                    <small>{new Date(transaction.created_at).toLocaleString('en-IN')}</small>
+                    {transaction.paytm_message && <small>{transaction.paytm_message}</small>}
+                  </div>
+                  <div className="paytm-pos-row__actions">
+                    <span className={`badge paytm-pos-status paytm-pos-status--${transaction.status}`}>{stateLabel}</span>
+                    {pending && (
+                      <button className="btn btn--ghost btn--sm" onClick={() => handlePaytmStatusCheck(transaction)}>
+                        Check status
+                      </button>
+                    )}
+                    {transaction.status === 'success' && sameBusinessDay && (
+                      <button className="btn btn--danger btn--sm" onClick={() => handlePaytmVoid(transaction)}>
+                        Void payment
+                      </button>
+                    )}
+                    {transaction.status === 'void_pending' && (
+                      <small>Waiting for Paytm to confirm the void.</small>
+                    )}
+                    {transaction.status === 'failed' && (
+                      <small>Payment was not recorded on this bill.</small>
+                    )}
+                    {transaction.status === 'voided' && (
+                      <small>Void confirmed. The bill balance has been restored.</small>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Status Timeline */}
@@ -203,7 +316,7 @@ export default function OrderDetail() {
                   <tr key={p.id}>
                     <td>{new Date(p.received_at).toLocaleString('en-IN')}</td>
                     <td>₹{p.amount}</td>
-                    <td>{p.mode}</td>
+                    <td>{p.status === 'voided' ? <span className="badge badge--cancelled">VOIDED</span> : ((order.paytm_pos_transactions || []).some((transaction) => Number(transaction.payment_id) === Number(p.id)) ? 'PAYTM POS' : p.mode)}</td>
                     <td>{p.reference || '—'}</td>
                     <td>{p.received_by || '—'}</td>
                   </tr>
@@ -309,11 +422,15 @@ export default function OrderDetail() {
                 <option value="cash">Cash</option>
                 <option value="upi">UPI</option>
                 <option value="card">Card</option>
+                {paytmPosEnabled && <option value="paytm_pos">Paytm POS terminal</option>}
               </select>
             </div>
+            {payForm.mode === 'paytm_pos' && (
+              <p className="payment-pos-hint">The terminal will receive this amount. The bill will remain unpaid until Paytm confirms the transaction. Status is checked automatically every 10 seconds.</p>
+            )}
             <div className="form-group">
               <label>Reference (UPI ID / Transaction #)</label>
-              <input className="form-input" value={payForm.reference} onChange={e => setPayForm(f => ({ ...f, reference: e.target.value }))} />
+              <input className="form-input" value={payForm.reference} onChange={e => setPayForm(f => ({ ...f, reference: e.target.value }))} disabled={payForm.mode === 'paytm_pos'} />
             </div>
             <div className="form-group">
               <label>Received By</label>
@@ -321,7 +438,7 @@ export default function OrderDetail() {
             </div>
             <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
               <button className="btn btn--ghost" onClick={() => setShowPayModal(false)}>Cancel</button>
-              <button className="btn btn--success" onClick={handlePayment}>Record ₹{payForm.amount || 0}</button>
+              <button className="btn btn--success" onClick={handlePayment}>{payForm.mode === 'paytm_pos' ? 'Send to POS · ' : 'Record · '}₹{payForm.amount || 0}</button>
             </div>
           </div>
         </div>

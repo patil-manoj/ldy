@@ -206,9 +206,86 @@ Never commit \`.dev.vars\`. Add the Vite \`VITE_\` values to a local \`.env\` fi
 
 A small single-shop billing workload should fit comfortably when API calls are paginated and static assets do not invoke Functions. Monitor Cloudflare and Supabase usage after launch. The daily Functions quota is the important Cloudflare limit.
 
+
+## Paytm Wireless EDC POS integration
+
+The billing app supports Paytm's **wireless EDC** flow through the Cloudflare Pages Function. The browser does not connect to the terminal over Bluetooth or local Wi-Fi: the server sends the Sale API request to Paytm, Paytm routes it to the activated terminal, and the billing server reconciles the result through Status Enquiry.
+
+### Paytm activation requirements
+
+Ask Paytm to activate Wireless EDC integration for the terminal and provide the environment-specific credentials:
+
+- Merchant ID (MID)
+- Terminal ID (TID), unique to this EDC device
+- Channel ID
+- 16-byte merchant checksum key
+- Staging credentials and production credentials
+
+The Paytm merchant key is a backend-only secret. Do not put it in a `VITE_` variable, React code, Supabase table, GitHub source, or a browser request.
+
+### Apply the POS database migration
+
+After `supabase/billing_backend_migration.sql` has been applied, run:
+
+```text
+supabase/paytm_pos_migration.sql
+```
+
+This creates the server-only `paytm_pos_transactions` ledger, status/void reconciliation functions, and a `payments.status` field. Existing payments default to `captured`; confirmed EDC reversals are marked `voided` and excluded from dashboard and daily collection totals. The migration is separate from the original billing backend migration and should be run once per Supabase project. A full billing backup restore truncates and recreates order data, so the POS transaction ledger is intentionally cleared during that operation; retain Paytm settlement records separately for audit.
+
+### Configure Cloudflare Pages
+
+Add these **runtime** variables for both Preview and Production. Start with Paytm staging credentials in Preview. Set `PAYTM_POS_ENABLED=true` only after the database migration is complete and the required credentials are present.
+
+| Variable / secret | Value |
+| --- | --- |
+| `PAYTM_POS_ENABLED` | `true` after the POS migration is applied |
+| `PAYTM_POS_ENV` | `staging` for test, `production` only after Paytm go-live approval |
+| `PAYTM_POS_MID` | Paytm MID for the selected environment |
+| `PAYTM_POS_TID` | TID of the activated EDC terminal |
+| `PAYTM_POS_CHANNEL_ID` | Channel ID provided by Paytm |
+| `PAYTM_POS_MERCHANT_KEY` | Merchant checksum key; store as an encrypted Cloudflare secret |
+| `PAYTM_POS_VERSION` | Optional; defaults to `3.1` |
+
+Use the staging MID, TID and key together with `PAYTM_POS_ENV=staging`. Do not mix staging and production credentials. Reconcile every open `initiating`, `accepted`, `pending`, `unknown` or `void_pending` terminal transaction before switching the environment or replacing its credentials. The application selects the Paytm host server-side:
+
+- Staging: `https://securegw-stage.paytmpayments.in`
+- Production: `https://securegw-edc.paytmpayments.in`
+
+The Sale, Status Enquiry and Void paths are `/ecr/payment/request`, `/ecr/V2/payment/status` and `/ecr/void`. Only the Cloudflare Function can call these APIs or read the merchant key.
+
+### Billing workflow and reconciliation
+
+1. Choose **PAYTM POS** as the payment method when creating a bill, or select **Paytm POS terminal** from the Record Payment dialog on an existing bill.
+2. The backend checks the outstanding bill balance, creates a unique alphanumeric merchant transaction ID, converts rupees to paise, generates the Paytm checksum, and sends the Sale API request.
+3. The UI displays the terminal transaction. A Sale API `ACCEPTED` response is only an acknowledgement; it does not mark the bill paid.
+4. Status Enquiry runs after 10 seconds and retries at 10-second intervals. Only a verified Paytm status response of `SUCCESS` / `0000` creates the card payment record and updates the bill balance. `PENDING`, `ACCEPTED`, network timeout and unknown states remain unpaid.
+5. A successful EDC sale can be voided from the bill on the same India business day. The original payment is marked `voided` and the bill balance is restored only after Status Enquiry with `event=VOID` confirms the void. A Void API acknowledgement by itself does not reverse the bill.
+
+Only one unresolved transaction is allowed per configured TID at a time, matching the terminal's single-active-request behavior. Do not start another terminal payment while the previous one is awaiting reconciliation. Check the Paytm POS transaction panel before asking the customer to retry a payment.
+
+### Test before go-live
+
+- Apply the POS migration in the same Supabase environment used by the Cloudflare Preview deployment.
+- Configure Preview with Paytm staging credentials and `PAYTM_POS_ENABLED=true`.
+- Make a low-value staging sale. Confirm the terminal displays the request, make the payment, and wait for the billing app to show `success` after status enquiry.
+- Test a declined/cancelled transaction and confirm it remains unpaid.
+- Test a same-day void and verify the payment history shows `VOIDED`, the amount due is restored, and daily collection totals exclude the voided amount.
+- Confirm the POS feature remains disabled in Production until Paytm supplies and activates production credentials.
+
+The integration is implemented against Paytm's published EDC API contract, but it has not been exercised against Wash Nest's live terminal because MID, TID, Channel ID and merchant key are not available in the repository. Complete the staging test with Paytm-provided credentials before enabling the production variable.
+
+Paytm references:
+- [Wireless connection overview](https://www.paytmpayments.com/docs/pos-wireless-connection-overview)
+- [Wireless sale transaction flow](https://www.paytmpayments.com/docs/pos-wireless-integration-sale-transaction?ref=transactionflow)
+- [Sale API](https://www.paytmpayments.com/docs/api/pos-sale-api?ref=poswirelessintegrationapireference)
+- [Status Enquiry API](https://www.paytmpayments.com/docs/api/pos-status-enquiry-api?ref=poswirelessintegrationapireference)
+- [Void API](https://www.paytmpayments.com/docs/api/pos-void-api?ref=poswirelessintegrationapireference)
+- [Checksum implementation](https://www.paytmpayments.com/docs/checksum/)
+
 ## Known boundaries
 
-- No Paytm POS terminal integration is included. The current payment flow records a payment after the terminal/provider confirms it; it does not initiate or verify a Paytm POS transaction.
+- Paytm POS requires the separate SQL migration and Cloudflare runtime credentials described above. Live staging and production terminal validation still require Paytm-issued MID/TID/Channel ID/merchant key.
 - No offline queue or conflict-resolution system is included.
 - Paid-order cancellation/deletion is intentionally blocked until a proper refund workflow is implemented. Do not remove this guard by deleting payment history.
 - Barcode labels, rack locations, garment photographs, employee invitation UI, automated notifications and formal GST/e-invoice compliance workflows remain future enhancements.

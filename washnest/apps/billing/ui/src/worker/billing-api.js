@@ -1,3 +1,13 @@
+import {
+  callPaytmPos,
+  classifyPaytmResponse,
+  getPaytmConfig,
+  getPaytmPosConfigStatus,
+  paytmDateTime,
+  paytmResultInfo,
+  toPaytmPaise
+} from "./paytm-pos.js";
+
 const API_PREFIX = "/api/";
 const PAGE_SIZE = 1000;
 const SETTINGS_KEYS = new Set([
@@ -196,6 +206,70 @@ function money(value) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 }
 
+function requirePaytmConfig(env) {
+  try {
+    return getPaytmConfig(env);
+  } catch (error) {
+    throw new HttpError(503, error.message || "Paytm POS is not configured.");
+  }
+}
+
+function paytmResponseDetails(payload) {
+  const info = paytmResultInfo(payload);
+  return {
+    result_status: String(info.resultStatus || ""),
+    result_code: String(info.resultCodeId || info.resultCode || ""),
+    message: String(info.resultMsg || "").slice(0, 500)
+  };
+}
+
+function publicPaytmTransaction(transaction) {
+  if (!transaction) return null;
+  return {
+    id: transaction.id,
+    order_id: transaction.order_id,
+    payment_id: transaction.payment_id,
+    merchant_transaction_id: transaction.merchant_transaction_id,
+    merchant_reference_no: transaction.merchant_reference_no,
+    transaction_datetime: transaction.transaction_datetime,
+    amount: transaction.amount,
+    status: transaction.status,
+    paytm_result_status: transaction.paytm_result_status,
+    paytm_result_code: transaction.paytm_result_code,
+    paytm_message: transaction.paytm_message,
+    status_checked_at: transaction.status_checked_at,
+    void_requested_at: transaction.void_requested_at,
+    completed_at: transaction.completed_at,
+    voided_at: transaction.voided_at,
+    created_at: transaction.created_at,
+    updated_at: transaction.updated_at,
+    status_check_error: transaction.status_check_error,
+    status_check_pending: transaction.status_check_pending
+  };
+}
+
+async function assertNoUnresolvedPaytmTransaction(env, orderId) {
+  if (env.PAYTM_POS_ENABLED !== "true") return;
+  const pending = await rows(env, "paytm_pos_transactions", {
+    order_id: "eq." + positiveId(orderId),
+    status: "in.(initiating,accepted,pending,unknown,void_pending)",
+    limit: 1
+  });
+  if (pending.length) {
+    throw new HttpError(409, "This bill has an unresolved Paytm POS transaction. Check the terminal status before using another payment method or changing the bill.");
+  }
+}
+
+async function paytmTransactionForOrder(env, orderId, transactionId) {
+  const found = await rows(env, "paytm_pos_transactions", {
+    id: "eq." + positiveId(transactionId),
+    order_id: "eq." + positiveId(orderId),
+    limit: 1
+  });
+  if (!found.length) throw new HttpError(404, "Paytm POS transaction not found for this bill.");
+  return found[0];
+}
+
 async function expandedOrders(env, orderRows) {
   if (!orderRows.length) return [];
   const chunks = [];
@@ -204,10 +278,13 @@ async function expandedOrders(env, orderRows) {
   for (const chunk of chunks) {
     const ids = chunk.map((order) => order.id);
     const inFilter = "in.(" + ids.join(",") + ")";
-    const [items, payments, history] = await Promise.all([
+    const [items, payments, history, posTransactions] = await Promise.all([
       allRows(env, "order_items", { order_id: inFilter, order: "id.asc" }),
       allRows(env, "payments", { order_id: inFilter, order: "received_at.asc" }),
-      allRows(env, "order_status_history", { order_id: inFilter, order: "changed_at.asc" })
+      allRows(env, "order_status_history", { order_id: inFilter, order: "changed_at.asc" }),
+      env.PAYTM_POS_ENABLED === "true"
+        ? allRows(env, "paytm_pos_transactions", { order_id: inFilter, order: "created_at.desc" })
+        : Promise.resolve([])
     ]);
     const grouped = (list) => {
       const map = new Map();
@@ -221,6 +298,10 @@ async function expandedOrders(env, orderRows) {
     const itemMap = grouped(items);
     const paymentMap = grouped(payments);
     const historyMap = grouped(history);
+    const posTransactionMap = grouped(posTransactions);
+    const voidedPaymentIds = new Set(posTransactions
+      .filter((transaction) => transaction.status === "voided" && transaction.payment_id)
+      .map((transaction) => String(transaction.payment_id)));
     results.push(...chunk.map((order) => {
       const customer = order.customers || order.customer || null;
       const result = Object.assign({}, order, {
@@ -229,8 +310,12 @@ async function expandedOrders(env, orderRows) {
           area: customer.area, total_orders: customer.total_orders
         } : null,
         items: itemMap.get(String(order.id)) || [],
-        payments: paymentMap.get(String(order.id)) || [],
-        status_history: historyMap.get(String(order.id)) || []
+        payments: (paymentMap.get(String(order.id)) || []).map((payment) => ({
+          ...payment,
+          status: voidedPaymentIds.has(String(payment.id)) ? "voided" : (payment.status || "captured")
+        })),
+        status_history: historyMap.get(String(order.id)) || [],
+        paytm_pos_transactions: (posTransactionMap.get(String(order.id)) || []).map(publicPaytmTransaction)
       });
       delete result.customers;
       return result;
@@ -384,7 +469,7 @@ async function dashboard(env) {
     receivedCount, readyCount, processingCount] = await Promise.all([
     rows(env, "orders", { order_date: "eq." + date, select: "*" }),
     rows(env, "orders", { select: "*,customers(id,name,phone,area,total_orders)", order: "created_at.desc", limit: 30 }),
-    allRows(env, "payments", { received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
+    allRows(env, "payments", { status: "eq.captured", received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
     exactCount(env, "customers", {}),
     allRows(env, "orders", { select: "amount_due", status: "neq.cancelled", payment_status: "in.(unpaid,partial)" }),
     exactCount(env, "orders", { status: "eq.received" }),
@@ -412,7 +497,7 @@ async function dailyReport(env, date) {
   const window = indiaDateWindow(date);
   const [orders, payments, expenses] = await Promise.all([
     rows(env, "orders", { order_date: "eq." + date, select: "*" }),
-    allRows(env, "payments", { received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
+    allRows(env, "payments", { status: "eq.captured", received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
     rows(env, "expenses", { date: "eq." + date, select: "*" })
   ]);
   const dayPayments = payments;
@@ -454,6 +539,10 @@ async function handleApi(request, env, user, staff) {
 
   if (path.length === 1 && path[0] === "me" && method === "GET") {
     return json({ id: staff.id, user_id: staff.auth_user_id, display_name: staff.display_name, role: staff.role });
+  }
+
+  if (path.length === 2 && path[0] === "paytm" && path[1] === "config" && method === "GET") {
+    return json(getPaytmPosConfigStatus(env));
   }
 
   if (path[0] === "customers") {
@@ -554,6 +643,7 @@ async function handleApi(request, env, user, staff) {
     if (path.length === 2 && method === "DELETE") {
       requireRole({ staff: staff }, ["owner", "manager"]);
       const id = positiveId(path[1]);
+      await assertNoUnresolvedPaytmTransaction(env, id);
       await rpc(env, "delete_washnest_order", { p_order_id: id, p_actor: actor });
       return json({ success: true });
     }
@@ -561,6 +651,7 @@ async function handleApi(request, env, user, staff) {
       const body = await bodyJson(request);
       if (!STATUSES.has(body.status)) throw new HttpError(400, "Invalid order status.");
       const id = positiveId(path[1]);
+      if (body.status === "cancelled") await assertNoUnresolvedPaytmTransaction(env, id);
       await rpc(env, "update_washnest_order_status", {
         p_order_id: id, p_status: body.status, p_actor: actor,
         p_changed_by: staff.display_name || null, p_notes: body.notes || null
@@ -570,6 +661,7 @@ async function handleApi(request, env, user, staff) {
     if (path.length === 3 && path[2] === "payments" && method === "POST") {
       requireRole({ staff: staff }, ["owner", "manager", "cashier"]);
       const body = await bodyJson(request);
+      await assertNoUnresolvedPaytmTransaction(env, path[1]);
       const amount = Number(body.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, "Payment amount must be positive.");
       if (!PAYMENT_MODES.has(body.mode)) throw new HttpError(400, "Select a valid payment mode.");
@@ -581,6 +673,156 @@ async function handleApi(request, env, user, staff) {
       const payment = await rows(env, "payments", { id: "eq." + paymentId, limit: 1 });
       if (!payment.length) throw new HttpError(500, "Payment was saved but could not be read back.");
       return json(payment[0], 201);
+    }
+
+    if (path.length === 3 && path[2] === "paytm" && method === "POST") {
+      requireRole({ staff: staff }, ["owner", "manager", "cashier"]);
+      const config = requirePaytmConfig(env);
+      const body = await bodyJson(request);
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount - money(amount)) > 0.000001) {
+        throw new HttpError(400, "Enter a valid POS amount with up to two decimal places.");
+      }
+      const orderId = positiveId(path[1]);
+      const order = await getOrder(env, orderId);
+      if (order.status === "cancelled") throw new HttpError(400, "Cannot collect payment for a cancelled bill.");
+      if (amount > Number(order.amount_due)) throw new HttpError(400, "POS amount exceeds the current balance due.");
+
+      const idempotencyKey = request.headers.get("Idempotency-Key") || crypto.randomUUID();
+      const transactionDateTime = paytmDateTime();
+      const merchantTransactionId = crypto.randomUUID().replace(/-/g, "").toUpperCase();
+      const created = await rpc(env, "create_washnest_paytm_pos_transaction", {
+        p_order_id: orderId,
+        p_amount: money(amount),
+        p_actor: actor,
+        p_idempotency_key: idempotencyKey,
+        p_paytm_mid: config.mid,
+        p_paytm_tid: config.tid,
+        p_merchant_transaction_id: merchantTransactionId,
+        p_merchant_reference_no: order.order_number,
+        p_transaction_datetime: transactionDateTime
+      });
+      const transaction = created?.transaction || created;
+      if (!created?.created) return json(publicPaytmTransaction(transaction));
+
+      const saleBody = {
+        paytmMid: config.mid,
+        paytmTid: config.tid,
+        transactionDateTime,
+        merchantTransactionId,
+        merchantReferenceNo: String(order.order_number || "").slice(0, 32),
+        transactionAmount: toPaytmPaise(amount)
+      };
+
+      try {
+        const response = await callPaytmPos(config, "/ecr/payment/request", saleBody);
+        const result = classifyPaytmResponse(response);
+        const saleStatus = result === "failed" ? "failed"
+          : result === "pending" ? "pending"
+            : result === "unknown" ? "unknown" : "accepted";
+        const updated = await rpc(env, "set_washnest_paytm_pos_sale_response", {
+          p_transaction_id: transaction.id,
+          p_status: saleStatus,
+          p_response: response,
+          p_actor: actor
+        });
+        return json(publicPaytmTransaction(updated), saleStatus === "failed" ? 200 : 202);
+      } catch (error) {
+        const updated = await rpc(env, "set_washnest_paytm_pos_sale_response", {
+          p_transaction_id: transaction.id,
+          p_status: "unknown",
+          p_response: { networkError: true, message: String(error.message || "Paytm request outcome is unknown").slice(0, 500) },
+          p_actor: actor
+        });
+        return json(publicPaytmTransaction(updated), 202);
+      }
+    }
+
+    if (path.length === 5 && path[2] === "paytm" && path[4] === "status" && method === "POST") {
+      requireRole({ staff: staff }, ["owner", "manager", "cashier"]);
+      const orderId = positiveId(path[1]);
+      const transaction = await paytmTransactionForOrder(env, orderId, path[3]);
+      const isVoid = transaction.status === "void_pending";
+      if (!isVoid && ["success", "failed", "voided"].includes(transaction.status)) return json(publicPaytmTransaction(transaction));
+      const config = requirePaytmConfig(env);
+
+      try {
+        await rpc(env, "claim_washnest_paytm_pos_status_check", {
+          p_transaction_id: transaction.id,
+          p_actor: actor,
+          p_is_void: isVoid
+        });
+      } catch (error) {
+        if (String(error.message || "").includes("Wait at least 10 seconds")) {
+          throw new HttpError(429, "Paytm status is checked every 10 seconds. Try again shortly.");
+        }
+        throw error;
+      }
+
+      const statusBody = {
+        paytmMid: transaction.paytm_mid,
+        paytmTid: transaction.paytm_tid,
+        transactionDateTime: transaction.transaction_datetime,
+        merchantTransactionId: transaction.merchant_transaction_id
+      };
+      if (isVoid) statusBody.event = "VOID";
+
+      try {
+        const response = await callPaytmPos(config, "/ecr/V2/payment/status", statusBody);
+        const updated = await rpc(env, "complete_washnest_paytm_pos_status", {
+          p_transaction_id: transaction.id,
+          p_response: response,
+          p_actor: actor,
+          p_is_void: isVoid
+        });
+        return json(publicPaytmTransaction(updated));
+      } catch (error) {
+        return json(publicPaytmTransaction({
+          ...transaction,
+          status_check_error: String(error.message || "Status enquiry failed").slice(0, 300),
+          status_check_pending: true
+        }), 202);
+      }
+    }
+
+    if (path.length === 5 && path[2] === "paytm" && path[4] === "void" && method === "POST") {
+      requireRole({ staff: staff }, ["owner", "manager"]);
+      const orderId = positiveId(path[1]);
+      const transaction = await paytmTransactionForOrder(env, orderId, path[3]);
+      if (transaction.status !== "success") {
+        throw new HttpError(400, "Only a Paytm POS payment confirmed as successful can be voided.");
+      }
+      if (indiaDate(new Date(transaction.created_at)) !== indiaDate(new Date())) {
+        throw new HttpError(400, "Paytm EDC void is available only on the same business day as the sale.");
+      }
+      const config = requirePaytmConfig(env);
+      const voidBody = {
+        paytmTid: transaction.paytm_tid,
+        paytmMid: transaction.paytm_mid,
+        merchantTransactionId: transaction.merchant_transaction_id,
+        transactionDateTime: transaction.transaction_datetime
+      };
+
+      try {
+        const response = await callPaytmPos(config, "/ecr/void", voidBody);
+        const result = classifyPaytmResponse(response);
+        const voidStatus = result === "failed" ? "failed" : result === "unknown" ? "unknown" : "accepted";
+        const updated = await rpc(env, "set_washnest_paytm_pos_void_response", {
+          p_transaction_id: transaction.id,
+          p_status: voidStatus,
+          p_response: response,
+          p_actor: actor
+        });
+        return json(publicPaytmTransaction(updated), voidStatus === "failed" ? 200 : 202);
+      } catch (error) {
+        const updated = await rpc(env, "set_washnest_paytm_pos_void_response", {
+          p_transaction_id: transaction.id,
+          p_status: "unknown",
+          p_response: { networkError: true, message: String(error.message || "Paytm void outcome is unknown").slice(0, 500) },
+          p_actor: actor
+        });
+        return json(publicPaytmTransaction(updated), 202);
+      }
     }
   }
 
