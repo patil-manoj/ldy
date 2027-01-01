@@ -80,7 +80,7 @@ test("confirmed POS void restores the customer balance and recalculates mixed pa
   assert.match(complete, /status='voided'/);
   assert.match(complete, /outstanding_balance=round\(c\.outstanding_balance \+ v_txn\.amount,2\)/);
   assert.match(complete, /count\(distinct p\.mode\)/);
-  assert.match(complete, /event/);
+  assert.match(complete, /p_is_void/);
 });
 
 test("duplicate void calls are claimed before external execution", () => {
