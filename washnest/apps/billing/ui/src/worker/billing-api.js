@@ -4,7 +4,6 @@ import {
   getPaytmConfig,
   getPaytmPosConfigStatus,
   paytmDateTime,
-  paytmResultInfo,
   toPaytmPaise
 } from "./paytm-pos.js";
 
@@ -214,15 +213,6 @@ function requirePaytmConfig(env) {
   }
 }
 
-function paytmResponseDetails(payload) {
-  const info = paytmResultInfo(payload);
-  return {
-    result_status: String(info.resultStatus || ""),
-    result_code: String(info.resultCodeId || info.resultCode || ""),
-    message: String(info.resultMsg || "").slice(0, 500)
-  };
-}
-
 function publicPaytmTransaction(transaction) {
   if (!transaction) return null;
   return {
@@ -249,7 +239,7 @@ function publicPaytmTransaction(transaction) {
 }
 
 async function assertNoUnresolvedPaytmTransaction(env, orderId) {
-  if (env.PAYTM_POS_ENABLED !== "true") return;
+  if (!getPaytmPosConfigStatus(env).ledgerEnabled) return;
   const pending = await rows(env, "paytm_pos_transactions", {
     order_id: "eq." + positiveId(orderId),
     status: "in.(initiating,accepted,pending,unknown,void_pending)",
@@ -282,7 +272,7 @@ async function expandedOrders(env, orderRows) {
       allRows(env, "order_items", { order_id: inFilter, order: "id.asc" }),
       allRows(env, "payments", { order_id: inFilter, order: "received_at.asc" }),
       allRows(env, "order_status_history", { order_id: inFilter, order: "changed_at.asc" }),
-      env.PAYTM_POS_ENABLED === "true"
+      getPaytmPosConfigStatus(env).ledgerEnabled
         ? allRows(env, "paytm_pos_transactions", { order_id: inFilter, order: "created_at.desc" })
         : Promise.resolve([])
     ]);
@@ -677,6 +667,9 @@ async function handleApi(request, env, user, staff) {
 
     if (path.length === 3 && path[2] === "paytm" && method === "POST") {
       requireRole({ staff: staff }, ["owner", "manager", "cashier"]);
+      if (!getPaytmPosConfigStatus(env).enabled) {
+        throw new HttpError(503, "New Paytm POS sales are disabled or the terminal configuration is incomplete.");
+      }
       const config = requirePaytmConfig(env);
       const body = await bodyJson(request);
       const amount = Number(body.amount);
@@ -796,6 +789,13 @@ async function handleApi(request, env, user, staff) {
         throw new HttpError(400, "Paytm EDC void is available only on the same business day as the sale.");
       }
       const config = requirePaytmConfig(env);
+      const claim = await rpc(env, "claim_washnest_paytm_pos_void_request", {
+        p_transaction_id: transaction.id,
+        p_actor: actor
+      });
+      const claimedTransaction = claim?.transaction || claim;
+      if (!claim?.created) return json(publicPaytmTransaction(claimedTransaction));
+
       const voidBody = {
         paytmTid: transaction.paytm_tid,
         paytmMid: transaction.paytm_mid,
