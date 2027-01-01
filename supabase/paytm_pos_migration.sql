@@ -36,7 +36,7 @@ begin
     alter table public.payments
       add constraint payments_status_check check (status in ('captured', 'voided'));
   end if;
-end
+end;
 $paytm_check$;
 
 create table if not exists public.paytm_pos_transactions (
@@ -158,6 +158,39 @@ begin
   return jsonb_build_object('created', true, 'transaction', to_jsonb(v_txn));
 end;
 $$;
+
+create or replace function public.prevent_washnest_order_change_with_pending_paytm()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $paytm_order_guard$
+begin
+  if tg_op = 'UPDATE' and new.status is distinct from 'cancelled' then
+    return new;
+  end if;
+
+  if exists (
+    select 1
+    from public.paytm_pos_transactions
+    where order_id = old.id
+      and status in ('initiating', 'accepted', 'pending', 'unknown', 'void_pending')
+  ) then
+    raise exception 'This bill has an unresolved Paytm POS transaction. Reconcile its terminal status before cancelling or deleting the bill.'
+      using errcode = '55000';
+  end if;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$paytm_order_guard$;
+
+drop trigger if exists prevent_washnest_order_change_with_pending_paytm on public.orders;
+create trigger prevent_washnest_order_change_with_pending_paytm
+before update or delete on public.orders
+for each row execute function public.prevent_washnest_order_change_with_pending_paytm();
 
 create or replace function public.set_washnest_paytm_pos_sale_response(
   p_transaction_id bigint,
@@ -451,6 +484,7 @@ for each statement execute function public.clear_washnest_paytm_pos_on_order_tru
 
 revoke all on function public.ensure_washnest_payment_status() from public, anon, authenticated;
 revoke all on function public.clear_washnest_paytm_pos_on_order_truncate() from public, anon, authenticated;
+revoke all on function public.prevent_washnest_order_change_with_pending_paytm() from public, anon, authenticated;
 revoke all on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
 revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
 revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
