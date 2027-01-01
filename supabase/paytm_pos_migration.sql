@@ -106,7 +106,8 @@ begin
   if p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 128 then
     raise exception 'A valid idempotency key is required' using errcode='22023';
   end if;
-  if p_merchant_transaction_id !~ '^[A-Za-z0-9]{8,32}$' then
+  if p_merchant_transaction_id is null
+     or p_merchant_transaction_id !~ '^[A-Za-z0-9]{8,32}
     raise exception 'Paytm merchant transaction ID must be 8 to 32 alphanumeric characters' using errcode='22023';
   end if;
   if p_paytm_mid is null or p_paytm_tid is null or p_transaction_datetime is null then
@@ -166,8 +167,405 @@ security definer
 set search_path = pg_catalog, public
 as $paytm_order_guard$
 begin
-  if tg_op = 'UPDATE' and new.status is distinct from 'cancelled' then
-    return new;
+  if tg_op = 'UPDATE' then
+    if new.status is distinct from 'cancelled' then
+      return new;
+    end if;
+  end if;
+
+  if exists (
+    select 1
+    from public.paytm_pos_transactions
+    where order_id = old.id
+      and status in ('initiating', 'accepted', 'pending', 'unknown', 'void_pending')
+  ) then
+    raise exception 'This bill has an unresolved Paytm POS transaction. Reconcile its terminal status before cancelling or deleting the bill.'
+      using errcode = '55000';
+  end if;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$paytm_order_guard$;
+
+drop trigger if exists prevent_washnest_order_change_with_pending_paytm on public.orders;
+create trigger prevent_washnest_order_change_with_pending_paytm
+before update or delete on public.orders
+for each row execute function public.prevent_washnest_order_change_with_pending_paytm();
+
+create or replace function public.set_washnest_paytm_pos_sale_response(
+  p_transaction_id bigint,
+  p_status text,
+  p_response jsonb,
+  p_actor uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_txn public.paytm_pos_transactions%rowtype;
+  v_info jsonb;
+begin
+  if p_status not in ('accepted', 'pending', 'failed', 'unknown') then
+    raise exception 'Invalid Paytm sale status' using errcode='22023';
+  end if;
+  select * into v_txn from public.paytm_pos_transactions where id=p_transaction_id for update;
+  if not found then raise exception 'Paytm POS transaction not found' using errcode='P0002'; end if;
+
+  v_info := coalesce(p_response->'body'->'resultInfo', p_response->'resultInfo', '{}'::jsonb);
+  if v_txn.status not in ('success', 'void_pending', 'voided') then
+    update public.paytm_pos_transactions
+    set status=p_status,
+        sale_response=p_response,
+        paytm_result_status=v_info->>'resultStatus',
+        paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+        paytm_message=left(v_info->>'resultMsg', 500),
+        updated_at=now()
+    where id=p_transaction_id
+    returning * into v_txn;
+  end if;
+  return to_jsonb(v_txn);
+end;
+$$;
+
+create or replace function public.claim_washnest_paytm_pos_status_check(
+  p_transaction_id bigint,
+  p_actor uuid,
+  p_is_void boolean
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_txn public.paytm_pos_transactions%rowtype;
+  v_last_check timestamptz;
+begin
+  select * into v_txn
+  from public.paytm_pos_transactions
+  where id=p_transaction_id
+  for update;
+
+  if not found then raise exception 'Paytm POS transaction not found' using errcode='P0002'; end if;
+
+  if p_is_void then
+    if v_txn.status <> 'void_pending' then
+      raise exception 'This transaction has no pending void request' using errcode='22023';
+    end if;
+    v_last_check := coalesce(v_txn.status_checked_at, v_txn.void_requested_at);
+  else
+    if v_txn.status in ('success', 'failed', 'voided') then return to_jsonb(v_txn); end if;
+    if v_txn.status not in ('initiating', 'accepted', 'pending', 'unknown') then
+      raise exception 'This transaction is not awaiting a payment status' using errcode='22023';
+    end if;
+    v_last_check := coalesce(v_txn.status_checked_at, v_txn.created_at);
+  end if;
+
+  if v_last_check is not null and now() < v_last_check + interval '10 seconds' then
+    raise exception 'Wait at least 10 seconds between Paytm status enquiries' using errcode='22023';
+  end if;
+
+  update public.paytm_pos_transactions
+  set status_checked_at=now(), updated_at=now()
+  where id=p_transaction_id
+  returning * into v_txn;
+
+  return to_jsonb(v_txn);
+end;
+$$;
+
+create or replace function public.set_washnest_paytm_pos_void_response(
+  p_transaction_id bigint,
+  p_status text,
+  p_response jsonb,
+  p_actor uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_txn public.paytm_pos_transactions%rowtype;
+  v_info jsonb;
+begin
+  if p_status not in ('accepted', 'failed', 'unknown') then
+    raise exception 'Invalid Paytm void status' using errcode='22023';
+  end if;
+  select * into v_txn from public.paytm_pos_transactions where id=p_transaction_id for update;
+  if not found then raise exception 'Paytm POS transaction not found' using errcode='P0002'; end if;
+  if v_txn.status <> 'success' and v_txn.status <> 'void_pending' then
+    raise exception 'Only a successful, non-voided sale can be voided' using errcode='22023';
+  end if;
+
+  v_info := coalesce(p_response->'body'->'resultInfo', p_response->'resultInfo', '{}'::jsonb);
+  update public.paytm_pos_transactions
+  set status=case when p_status='failed' then 'success' else 'void_pending' end,
+      void_response=p_response,
+      void_requested_at=case when p_status='failed' then void_requested_at else now() end,
+      status_checked_at=null,
+      paytm_result_status=v_info->>'resultStatus',
+      paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+      paytm_message=left(v_info->>'resultMsg', 500),
+      updated_at=now()
+  where id=p_transaction_id
+  returning * into v_txn;
+  return to_jsonb(v_txn);
+end;
+$$;
+
+create or replace function public.complete_washnest_paytm_pos_status(
+  p_transaction_id bigint,
+  p_response jsonb,
+  p_actor uuid,
+  p_is_void boolean
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_txn public.paytm_pos_transactions%rowtype;
+  v_info jsonb;
+  v_status text;
+  v_code text;
+  v_code_text text;
+  v_success boolean;
+  v_failed boolean;
+  v_payment_id bigint;
+  v_paid numeric(12,2);
+begin
+  select * into v_txn from public.paytm_pos_transactions where id=p_transaction_id for update;
+  if not found then raise exception 'Paytm POS transaction not found' using errcode='P0002'; end if;
+
+  v_info := coalesce(p_response->'body'->'resultInfo', p_response->'resultInfo', '{}'::jsonb);
+  v_status := upper(coalesce(v_info->>'resultStatus', ''));
+  v_code := upper(coalesce(v_info->>'resultCodeId', ''));
+  v_code_text := upper(coalesce(v_info->>'resultCode', ''));
+  v_success := v_status in ('S', 'SUCCESS') or v_code = '0000' or v_code_text = 'SUCCESS';
+  v_failed := v_status in ('F', 'FAILED', 'FAIL')
+    or v_code in ('0011', '0090', '0180', '0330', '0404')
+    or v_code_text in ('FAILED', 'FAIL');
+
+  if p_is_void then
+    if v_txn.status <> 'void_pending' then
+      if v_txn.status = 'voided' then return to_jsonb(v_txn); end if;
+      raise exception 'This transaction has no pending void request' using errcode='22023';
+    end if;
+
+    if v_success then
+      if v_txn.payment_id is null then raise exception 'The POS payment record is missing' using errcode='P0001'; end if;
+      update public.payments
+      set status='voided', voided_at=now(), void_reference=v_txn.merchant_transaction_id
+      where id=v_txn.payment_id and status='captured';
+
+      select coalesce(sum(amount), 0) into v_paid
+      from public.payments
+      where order_id=v_txn.order_id and status='captured';
+
+      update public.orders
+      set amount_paid=round(v_paid,2),
+          amount_due=greatest(0, round(total_amount-v_paid,2)),
+          payment_status=case when v_paid=0 then 'unpaid' when v_paid>=total_amount then 'paid' else 'partial' end,
+          payment_mode=(select p.mode from public.payments p where p.order_id=v_txn.order_id and p.status='captured' order by p.received_at desc limit 1),
+          updated_at=now()
+      where id=v_txn.order_id;
+
+      update public.paytm_pos_transactions
+      set status='voided', void_response=p_response, voided_at=now(),
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+
+      insert into public.audit_logs(actor_user_id, action, entity_type, entity_id, details)
+      values (p_actor, 'paytm_pos.void_confirmed', 'paytm_pos_transaction', p_transaction_id::text,
+        jsonb_build_object('order_id', v_txn.order_id, 'amount', v_txn.amount, 'payment_id', v_txn.payment_id));
+    elsif v_failed then
+      update public.paytm_pos_transactions
+      set status='success', last_status_response=p_response,
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+    else
+      update public.paytm_pos_transactions
+      set status='void_pending', last_status_response=p_response,
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+    end if;
+  else
+    if v_txn.status='success' then return to_jsonb(v_txn); end if;
+    if v_txn.status in ('void_pending', 'voided') then return to_jsonb(v_txn); end if;
+
+    if v_success then
+      if v_txn.payment_id is null then
+        v_payment_id := public.record_washnest_payment(
+          v_txn.order_id,
+          jsonb_build_object(
+            'amount', v_txn.amount,
+            'mode', 'card',
+            'reference', v_txn.merchant_transaction_id,
+            'notes', 'Paytm POS terminal payment'
+          ),
+          p_actor,
+          'paytm-pos:' || v_txn.merchant_transaction_id
+        );
+      else
+        v_payment_id := v_txn.payment_id;
+      end if;
+
+      update public.paytm_pos_transactions
+      set status='success', payment_id=v_payment_id, last_status_response=p_response,
+          completed_at=coalesce(completed_at, now()),
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+
+      insert into public.audit_logs(actor_user_id, action, entity_type, entity_id, details)
+      values (p_actor, 'paytm_pos.payment_confirmed', 'paytm_pos_transaction', p_transaction_id::text,
+        jsonb_build_object('order_id', v_txn.order_id, 'amount', v_txn.amount, 'payment_id', v_payment_id));
+    elsif v_failed then
+      update public.paytm_pos_transactions
+      set status='failed', last_status_response=p_response,
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+    else
+      update public.paytm_pos_transactions
+      set status=case when v_status in ('A', 'ACCEPTED', 'ACCEPTED_SUCCESS') or v_code='0009' then 'accepted' else 'pending' end,
+          last_status_response=p_response,
+          paytm_result_status=v_info->>'resultStatus',
+          paytm_result_code=coalesce(v_info->>'resultCodeId', v_info->>'resultCode'),
+          paytm_message=left(v_info->>'resultMsg', 500),
+          updated_at=now()
+      where id=p_transaction_id
+      returning * into v_txn;
+    end if;
+  end if;
+
+  return to_jsonb(v_txn);
+end;
+$$;
+
+
+
+-- A full restore truncates orders and restarts their identity sequence.
+-- Clear old POS ledger entries before IDs can be reused for different bills.
+create or replace function public.clear_washnest_paytm_pos_on_order_truncate()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $paytm_clear$
+begin
+  delete from public.paytm_pos_transactions;
+  return null;
+end;
+$paytm_clear$;
+
+drop trigger if exists clear_washnest_paytm_pos_on_order_truncate on public.orders;
+create trigger clear_washnest_paytm_pos_on_order_truncate
+before truncate on public.orders
+for each statement execute function public.clear_washnest_paytm_pos_on_order_truncate();
+
+revoke all on function public.ensure_washnest_payment_status() from public, anon, authenticated;
+revoke all on function public.clear_washnest_paytm_pos_on_order_truncate() from public, anon, authenticated;
+revoke all on function public.prevent_washnest_order_change_with_pending_paytm() from public, anon, authenticated;
+revoke all on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) from public, anon, authenticated;
+
+grant execute on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) to service_role;
+grant execute on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) to service_role;
+grant execute on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) to service_role;
+
+comment on table public.paytm_pos_transactions is
+  'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+ then
+    raise exception 'Paytm merchant transaction ID must be 8 to 32 alphanumeric characters' using errcode='22023';
+  end if;
+  if p_paytm_mid is null or p_paytm_tid is null or p_transaction_datetime is null then
+    raise exception 'Paytm terminal configuration is incomplete' using errcode='22023';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_idempotency_key, 0));
+
+  select * into v_existing
+  from public.paytm_pos_transactions
+  where idempotency_key = p_idempotency_key;
+
+  if found then
+    if v_existing.order_id <> p_order_id or v_existing.amount <> round(p_amount, 2) then
+      raise exception 'This idempotency key was already used for a different POS payment' using errcode='22023';
+    end if;
+    return jsonb_build_object('created', false, 'transaction', to_jsonb(v_existing));
+  end if;
+
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then raise exception 'Bill not found' using errcode='P0002'; end if;
+  if v_order.status = 'cancelled' then raise exception 'Cannot collect payment for a cancelled bill' using errcode='22023'; end if;
+
+  v_amount := round(p_amount, 2);
+  if p_amount is null or v_amount <= 0 or p_amount <> v_amount then
+    raise exception 'Enter a positive payment amount with up to two decimal places' using errcode='22023';
+  end if;
+  if v_amount > v_order.amount_due then
+    raise exception 'Payment exceeds the current balance due' using errcode='22023';
+  end if;
+
+  insert into public.paytm_pos_transactions (
+    order_id, initiated_by, paytm_mid, paytm_tid, merchant_transaction_id,
+    merchant_reference_no, transaction_datetime, amount, idempotency_key, status
+  ) values (
+    p_order_id, p_actor, p_paytm_mid, p_paytm_tid, p_merchant_transaction_id,
+    left(p_merchant_reference_no, 32), p_transaction_datetime, v_amount, p_idempotency_key, 'initiating'
+  )
+  returning * into v_txn;
+
+  insert into public.audit_logs(actor_user_id, action, entity_type, entity_id, details)
+  values (p_actor, 'paytm_pos.sale_initiated', 'paytm_pos_transaction', v_txn.id::text,
+    jsonb_build_object('order_id', p_order_id, 'amount', v_amount, 'merchant_transaction_id', p_merchant_transaction_id));
+
+  return jsonb_build_object('created', true, 'transaction', to_jsonb(v_txn));
+end;
+$$;
+
+create or replace function public.prevent_washnest_order_change_with_pending_paytm()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $paytm_order_guard$
+begin
+  if tg_op = 'UPDATE' then
+    if new.status is distinct from 'cancelled' then
+      return new;
+    end if;
   end if;
 
   if exists (
