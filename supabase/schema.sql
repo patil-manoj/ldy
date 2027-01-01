@@ -77,7 +77,8 @@ create table if not exists public.payments (
   reference text,
   received_by text,
   notes text,
-  received_at timestamptz not null default now()
+  received_at timestamptz not null default now(),
+  status text not null default 'captured'
 );
 
 create table if not exists public.order_status_history (
@@ -126,6 +127,7 @@ create index if not exists orders_status_idx on public.orders(status);
 create index if not exists order_items_order_idx on public.order_items(order_id);
 create index if not exists payments_order_idx on public.payments(order_id);
 create index if not exists payments_received_idx on public.payments(received_at);
+create index if not exists payments_status_received_idx on public.payments(status, received_at desc);
 create index if not exists status_history_order_idx on public.order_status_history(order_id);
 create index if not exists expenses_date_idx on public.expenses(date);
 
