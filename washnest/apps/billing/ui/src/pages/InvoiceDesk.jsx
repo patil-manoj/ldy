@@ -24,6 +24,8 @@ import {
   getPriceList,
   getRoundedWeight,
   getSettings,
+  getPaytmPOSConfig,
+  startPaytmPOSPayment,
   lookupCustomer,
 } from '../api';
 import { formatMoney, roundCurrency, SERVICES, SERVICE_LABELS, settingsToObject } from '../lib/billing';
@@ -66,6 +68,7 @@ export default function InvoiceDesk() {
   const [rawWeight, setRawWeight] = useState('');
   const [roundedWeight, setRoundedWeight] = useState(null);
   const [payment, setPayment] = useState({ amount: '', mode: 'cash' });
+  const [paytmPosEnabled, setPaytmPosEnabled] = useState(false);
 
   useEffect(() => {
     Promise.all([getPriceList(), getSettings()])
@@ -74,6 +77,9 @@ export default function InvoiceDesk() {
         setSettings(settingsToObject(settingList));
       })
       .catch(() => toast.error('Could not load billing data'));
+    getPaytmPOSConfig()
+      .then((config) => setPaytmPosEnabled(Boolean(config.enabled)))
+      .catch(() => setPaytmPosEnabled(false));
   }, []);
 
   const handleWeightChange = useCallback(async (value) => {
@@ -207,7 +213,7 @@ export default function InvoiceDesk() {
   const gstAmount = roundCurrency(taxableAmount * gstRate / 100);
   const total = roundCurrency(taxableAmount + gstAmount);
   const amountPaid = Number(payment.amount) || 0;
-  const amountDue = Math.max(0, total - amountPaid);
+  const amountDue = payment.mode === 'paytm_pos' ? total : Math.max(0, total - amountPaid);
 
   const handleDoorstepChange = (checked) => {
     setOrderOptions((options) => ({
@@ -235,6 +241,10 @@ export default function InvoiceDesk() {
       toast.error('Collected amount cannot exceed the bill total');
       return;
     }
+    if (payment.mode === 'paytm_pos' && amountPaid <= 0) {
+      toast.error('Enter the amount to send to the Paytm POS terminal');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -252,10 +262,20 @@ export default function InvoiceDesk() {
         token_number: orderOptions.token_number || null,
         weight_kg: roundedWeight,
         items,
-        initial_payment: amountPaid > 0 ? { amount: amountPaid, mode: payment.mode } : null,
+        initial_payment: amountPaid > 0 && payment.mode !== 'paytm_pos'
+          ? { amount: amountPaid, mode: payment.mode }
+          : null,
       });
 
       toast.success(`${order.order_number} created`);
+      if (payment.mode === 'paytm_pos' && amountPaid > 0) {
+        try {
+          await startPaytmPOSPayment(order.id, amountPaid);
+          toast.success('Paytm POS request sent. Confirm the payment on the terminal.');
+        } catch (posError) {
+          toast.error(`Bill created. Paytm POS request could not be confirmed: ${posError.message}`);
+        }
+      }
       navigate(`/orders/${order.id}`, { state: { justCreated: true } });
     } catch (error) {
       toast.error(error.message);
@@ -546,10 +566,13 @@ export default function InvoiceDesk() {
               </div>
               {amountPaid > 0 && (
                 <div className="payment-methods" aria-label="Payment method">
-                  {['cash', 'upi', 'card'].map((mode) => (
-                    <button className={payment.mode === mode ? 'is-active' : ''} type="button" key={mode} aria-pressed={payment.mode === mode} onClick={() => setPayment((current) => ({ ...current, mode }))}>{mode.toUpperCase()}</button>
+                  {['cash', 'upi', 'card', ...(paytmPosEnabled ? ['paytm_pos'] : [])].map((mode) => (
+                    <button className={payment.mode === mode ? 'is-active' : ''} type="button" key={mode} aria-pressed={payment.mode === mode} onClick={() => setPayment((current) => ({ ...current, mode }))}>{mode === 'paytm_pos' ? 'PAYTM POS' : mode.toUpperCase()}</button>
                   ))}
                 </div>
+              )}
+              {payment.mode === 'paytm_pos' && (
+                <p className="payment-pos-hint">The bill stays unpaid until Paytm confirms the terminal transaction. Keep the billing screen open while the customer pays.</p>
               )}
               <div className="payment-due"><span>Balance due</span><strong>{formatMoney(amountDue)}</strong></div>
             </div>
