@@ -248,6 +248,18 @@ function publicPaytmTransaction(transaction) {
   };
 }
 
+async function assertNoUnresolvedPaytmTransaction(env, orderId) {
+  if (env.PAYTM_POS_ENABLED !== "true") return;
+  const pending = await rows(env, "paytm_pos_transactions", {
+    order_id: "eq." + positiveId(orderId),
+    status: "in.(initiating,accepted,pending,unknown,void_pending)",
+    limit: 1
+  });
+  if (pending.length) {
+    throw new HttpError(409, "This bill has an unresolved Paytm POS transaction. Check the terminal status before using another payment method or changing the bill.");
+  }
+}
+
 async function paytmTransactionForOrder(env, orderId, transactionId) {
   const found = await rows(env, "paytm_pos_transactions", {
     id: "eq." + positiveId(transactionId),
@@ -631,6 +643,7 @@ async function handleApi(request, env, user, staff) {
     if (path.length === 2 && method === "DELETE") {
       requireRole({ staff: staff }, ["owner", "manager"]);
       const id = positiveId(path[1]);
+      await assertNoUnresolvedPaytmTransaction(env, id);
       await rpc(env, "delete_washnest_order", { p_order_id: id, p_actor: actor });
       return json({ success: true });
     }
@@ -638,6 +651,7 @@ async function handleApi(request, env, user, staff) {
       const body = await bodyJson(request);
       if (!STATUSES.has(body.status)) throw new HttpError(400, "Invalid order status.");
       const id = positiveId(path[1]);
+      if (body.status === "cancelled") await assertNoUnresolvedPaytmTransaction(env, id);
       await rpc(env, "update_washnest_order_status", {
         p_order_id: id, p_status: body.status, p_actor: actor,
         p_changed_by: staff.display_name || null, p_notes: body.notes || null
@@ -647,6 +661,7 @@ async function handleApi(request, env, user, staff) {
     if (path.length === 3 && path[2] === "payments" && method === "POST") {
       requireRole({ staff: staff }, ["owner", "manager", "cashier"]);
       const body = await bodyJson(request);
+      await assertNoUnresolvedPaytmTransaction(env, path[1]);
       const amount = Number(body.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, "Payment amount must be positive.");
       if (!PAYMENT_MODES.has(body.mode)) throw new HttpError(400, "Select a valid payment mode.");
