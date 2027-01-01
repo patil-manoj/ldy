@@ -676,6 +676,12 @@ async function handleApi(request, env, user, staff) {
       if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount - money(amount)) > 0.000001) {
         throw new HttpError(400, "Enter a valid POS amount with up to two decimal places.");
       }
+      let transactionAmount;
+      try {
+        transactionAmount = toPaytmPaise(amount);
+      } catch (error) {
+        throw new HttpError(400, error.message);
+      }
       const orderId = positiveId(path[1]);
       const order = await getOrder(env, orderId);
       if (order.status === "cancelled") throw new HttpError(400, "Cannot collect payment for a cancelled bill.");
@@ -704,7 +710,7 @@ async function handleApi(request, env, user, staff) {
         transactionDateTime,
         merchantTransactionId,
         merchantReferenceNo: String(order.order_number || "").slice(0, 32),
-        transactionAmount: toPaytmPaise(amount)
+        transactionAmount
       };
 
       try {
