@@ -429,8 +429,6 @@ export default function OrderDetail() {
               <p className="payment-pos-hint">The terminal will receive this amount. The bill will remain unpaid until Paytm confirms the transaction. Status is checked automatically every 10 seconds.</p>
             )}
             <div className="form-group">
-            </div>
-            <div className="form-group">
               <label>Reference (UPI ID / Transaction #)</label>
               <input className="form-input" value={payForm.reference} onChange={e => setPayForm(f => ({ ...f, reference: e.target.value }))} disabled={payForm.mode === 'paytm_pos'} />
             </div>
