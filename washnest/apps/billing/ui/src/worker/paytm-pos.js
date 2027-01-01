@@ -185,8 +185,8 @@ export function classifyPaytmResponse(payload) {
   const code = String(info.resultCode || "").trim().toUpperCase();
 
   if (status === "S" || status === "SUCCESS" || codeId === "0000" || code === "SUCCESS") return "success";
-  if (status === "F" || status === "FAILED" || status === "FAIL"
-      || ["0011", "0090", "0180", "0330", "0404"].includes(codeId)) return "failed";
+  if (status === "F" || status === "FAILED" || status === "FAIL" || code === "FAIL" || code === "FAILED"
+      || ["0002", "0007", "0011", "0012", "0090", "0180", "0182", "0330", "0333", "0404"].includes(codeId)) return "failed";
   if (status === "U" || status === "PENDING" || ["0010", "0030"].includes(codeId)) return "pending";
   if (status === "A" || status === "ACCEPTED" || status === "ACCEPTED_SUCCESS" || codeId === "0009") return "accepted";
   return "unknown";
