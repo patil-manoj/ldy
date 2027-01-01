@@ -235,17 +235,22 @@ This creates the server-only `paytm_pos_transactions` ledger, status/void reconc
 
 ### Configure Cloudflare Pages
 
-Add these **runtime** variables for both Preview and Production. Start with Paytm staging credentials in Preview. Set `PAYTM_POS_ENABLED=true` only after the database migration is complete and the required credentials are present.
+Add these **runtime** variables for both Preview and Production. Start with Paytm staging credentials in Preview. Apply the migration before enabling the POS ledger or sale feature. Keep the ledger enabled until every terminal transaction is final, even when new POS sales are switched off.
 
 | Variable / secret | Value |
 | --- | --- |
-| `PAYTM_POS_ENABLED` | `true` after the POS migration is applied |
+| `PAYTM_POS_ENABLED` | `true` to allow new terminal sales; set `false` to pause new sales |
+| `PAYTM_POS_LEDGER_ENABLED` | `true` after the POS migration; keep true while transactions need reconciliation |
 | `PAYTM_POS_ENV` | `staging` for test, `production` only after Paytm go-live approval |
 | `PAYTM_POS_MID` | Paytm MID for the selected environment |
 | `PAYTM_POS_TID` | TID of the activated EDC terminal |
 | `PAYTM_POS_CHANNEL_ID` | Channel ID provided by Paytm |
 | `PAYTM_POS_MERCHANT_KEY` | Merchant checksum key; store as an encrypted Cloudflare secret |
 | `PAYTM_POS_VERSION` | Optional; defaults to `3.1` |
+
+`PAYTM_POS_ENABLED` controls whether staff can start new terminal sales. `PAYTM_POS_LEDGER_ENABLED` controls whether the billing API reads the Paytm transaction ledger. When pausing the POS integration, set `PAYTM_POS_ENABLED=false` but keep `PAYTM_POS_LEDGER_ENABLED=true` and retain the existing MID, TID, Channel ID and merchant key until every open transaction has been reconciled. Do not remove or rotate the credentials while a sale or void is unresolved.
+
+The database uses a per-bill transaction lock to serialize Paytm sales against manual payments. A confirmed sale is inserted into the payments ledger in the same database transaction as its Paytm status update. A void is claimed before the external API request so repeated clicks cannot send a second void request.
 
 Use the staging MID, TID and key together with `PAYTM_POS_ENV=staging`. Do not mix staging and production credentials. Reconcile every open `initiating`, `accepted`, `pending`, `unknown` or `void_pending` terminal transaction before switching the environment or replacing its credentials. The application selects the Paytm host server-side:
 
@@ -267,7 +272,7 @@ Only one unresolved transaction is allowed per configured TID at a time, matchin
 ### Test before go-live
 
 - Apply the POS migration in the same Supabase environment used by the Cloudflare Preview deployment.
-- Configure Preview with Paytm staging credentials and `PAYTM_POS_ENABLED=true`.
+- Configure Preview with `PAYTM_POS_LEDGER_ENABLED=true`, staging credentials and `PAYTM_POS_ENABLED=true`.
 - Make a low-value staging sale. Confirm the terminal displays the request, make the payment, and wait for the billing app to show `success` after status enquiry.
 - Test a declined/cancelled transaction and confirm it remains unpaid.
 - Test a same-day void and verify the payment history shows `VOIDED`, the amount due is restored, and daily collection totals exclude the voided amount.
