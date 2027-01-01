@@ -7,7 +7,26 @@ alter table public.payments
   add column if not exists voided_at timestamptz,
   add column if not exists void_reference text;
 
-do $$
+create index if not exists payments_status_received_idx
+  on public.payments(status, received_at desc);
+
+create or replace function public.ensure_washnest_payment_status()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $
+begin
+  new.status := coalesce(new.status, 'captured');
+  return new;
+end;
+$;
+
+drop trigger if exists payments_default_washnest_status on public.payments;
+create trigger payments_default_washnest_status
+before insert or update of status on public.payments
+for each row execute function public.ensure_washnest_payment_status();
+
+do $
 begin
   if not exists (
     select 1 from pg_constraint
@@ -404,6 +423,158 @@ begin
   return to_jsonb(v_txn);
 end;
 $$;
+
+
+-- Keep an old-format JSON backup restorable after adding payments.status.
+-- POS transaction history is deliberately cleared on a full restore so old
+-- terminal attempts cannot be associated with replacement order IDs.
+create or replace function public.restore_washnest_backup(p_data jsonb,p_actor uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $
+declare
+  v_row jsonb;
+  v_order_id bigint;
+  v_counts jsonb;
+begin
+  if jsonb_typeof(p_data->'customers')<>'array'
+     or jsonb_typeof(p_data->'orders')<>'array'
+     or jsonb_typeof(p_data->'prices')<>'array'
+     or jsonb_typeof(p_data->'expenses')<>'array'
+     or jsonb_typeof(p_data->'settings')<>'array' then
+    raise exception 'Backup is missing one or more required datasets' using errcode='22023';
+  end if;
+
+  truncate table public.paytm_pos_transactions restart identity;
+  truncate table public.orders,public.customers,public.prices,public.expenses,public.settings restart identity cascade;
+  delete from public.billing_idempotency;
+
+  for v_row in select value from jsonb_array_elements(p_data->'customers') loop
+    insert into public.customers select (jsonb_populate_record(null::public.customers,v_row)).*;
+  end loop;
+
+  for v_row in select value from jsonb_array_elements(p_data->'prices') loop
+    insert into public.prices select (jsonb_populate_record(null::public.prices,v_row)).*;
+  end loop;
+
+  for v_row in select value from jsonb_array_elements(p_data->'expenses') loop
+    insert into public.expenses select (jsonb_populate_record(null::public.expenses,v_row)).*;
+  end loop;
+
+  for v_row in select value from jsonb_array_elements(p_data->'settings') loop
+    insert into public.settings select (jsonb_populate_record(null::public.settings,v_row)).*
+    on conflict(key) do update set value=excluded.value;
+  end loop;
+
+  for v_row in select value from jsonb_array_elements(p_data->'orders') loop
+    insert into public.orders
+    select (jsonb_populate_record(null::public.orders,v_row-'customer'-'items'-'payments'-'status_history')).*
+    returning id into v_order_id;
+
+    if jsonb_typeof(v_row->'items')='array' then
+      insert into public.order_items
+      select (jsonb_populate_record(null::public.order_items,item)).*
+      from jsonb_array_elements(v_row->'items') item;
+    end if;
+    if jsonb_typeof(v_row->'payments')='array' then
+      insert into public.payments
+      select (jsonb_populate_record(null::public.payments,item)).*
+      from jsonb_array_elements(v_row->'payments') item;
+    end if;
+    if jsonb_typeof(v_row->'status_history')='array' then
+      insert into public.order_status_history
+      select (jsonb_populate_record(null::public.order_status_history,item)).*
+      from jsonb_array_elements(v_row->'status_history') item;
+    end if;
+  end loop;
+
+  perform setval(pg_get_serial_sequence('public.customers','id'),coalesce((select max(id) from public.customers),1),exists(select 1 from public.customers));
+  perform setval(pg_get_serial_sequence('public.orders','id'),coalesce((select max(id) from public.orders),1),exists(select 1 from public.orders));
+  perform setval(pg_get_serial_sequence('public.prices','id'),coalesce((select max(id) from public.prices),1),exists(select 1 from public.prices));
+  perform setval(pg_get_serial_sequence('public.expenses','id'),coalesce((select max(id) from public.expenses),1),exists(select 1 from public.expenses));
+  perform setval(pg_get_serial_sequence('public.order_items','id'),coalesce((select max(id) from public.order_items),1),exists(select 1 from public.order_items));
+  perform setval(pg_get_serial_sequence('public.payments','id'),coalesce((select max(id) from public.payments),1),exists(select 1 from public.payments));
+  perform setval(pg_get_serial_sequence('public.order_status_history','id'),coalesce((select max(id) from public.order_status_history),1),exists(select 1 from public.order_status_history));
+
+  delete from public.bill_counters;
+  insert into public.bill_counters(financial_year,last_number)
+  select substring(order_number from '^WN-(.+)-([0-9]+)(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) from public, anon, authenticated;
+
+grant execute on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) to service_role;
+grant execute on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) to service_role;
+grant execute on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) to service_role;
+
+comment on table public.paytm_pos_transactions is
+  'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+),
+         max(substring(order_number from '^WN-.+-([0-9]+)(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) from public, anon, authenticated;
+
+grant execute on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) to service_role;
+grant execute on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) to service_role;
+grant execute on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) to service_role;
+
+comment on table public.paytm_pos_transactions is
+  'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+)::bigint)
+  from public.orders where order_number ~ '^WN-.+-[0-9]+(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) from public, anon, authenticated;
+
+grant execute on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) to service_role;
+grant execute on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) to service_role;
+grant execute on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) to service_role;
+
+comment on table public.paytm_pos_transactions is
+  'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+
+  group by substring(order_number from '^WN-(.+)-([0-9]+)(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) from public, anon, authenticated;
+revoke all on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
+revoke all on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) from public, anon, authenticated;
+
+grant execute on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) to service_role;
+grant execute on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_status_check(bigint,uuid,boolean) to service_role;
+grant execute on function public.set_washnest_paytm_pos_void_response(bigint,text,jsonb,uuid) to service_role;
+grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb,uuid,boolean) to service_role;
+
+comment on table public.paytm_pos_transactions is
+  'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+);
+
+  v_counts := jsonb_build_object(
+    'customers',(select count(*) from public.customers),
+    'orders',(select count(*) from public.orders),
+    'prices',(select count(*) from public.prices),
+    'expenses',(select count(*) from public.expenses),
+    'settings',(select count(*) from public.settings)
+  );
+  insert into public.audit_logs(actor_user_id,action,entity_type,details)
+  values(p_actor,'backup.restored','system',v_counts);
+  return v_counts;
+end;
+$;
+
+revoke all on function public.ensure_washnest_payment_status() from public, anon, authenticated;
 
 revoke all on function public.create_washnest_paytm_pos_transaction(bigint,numeric,uuid,text,text,text,text,text,text) from public, anon, authenticated;
 revoke all on function public.set_washnest_paytm_pos_sale_response(bigint,text,jsonb,uuid) from public, anon, authenticated;
