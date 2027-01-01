@@ -76,6 +76,9 @@ export default function OrderDetail() {
   if (!order) return <p>Loading…</p>;
 
   const currentIdx = STATUS_FLOW.indexOf(order.status);
+  const hasUnresolvedPaytmTransaction = (order.paytm_pos_transactions || []).some((transaction) =>
+    ['initiating', 'accepted', 'pending', 'unknown', 'void_pending'].includes(transaction.status)
+  );
 
   const handleStatusChange = async (newStatus) => {
     try {
@@ -175,13 +178,13 @@ export default function OrderDetail() {
               <ArrowRight size={17} aria-hidden="true" /> {nextStatus.replace(/_/g, ' ')}
             </button>
           )}
-          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) <= 0 && (
+          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) <= 0 && !hasUnresolvedPaytmTransaction && (
             <button className="btn btn--danger" onClick={() => handleStatusChange('cancelled')}><Ban size={16} aria-hidden="true" /> Cancel</button>
           )}
           {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) > 0 && (
             <span className="text-muted" role="note">A paid order needs a recorded refund before cancellation.</span>
           )}
-          {order.payment_status !== 'paid' && order.status !== 'cancelled' && (
+          {order.payment_status !== 'paid' && order.status !== 'cancelled' && !hasUnresolvedPaytmTransaction && (
             <button className="btn btn--success" onClick={() => { setPayForm(f => ({ ...f, amount: String(order.amount_due), mode: 'cash' })); setShowPayModal(true); }}>
               <IndianRupee size={17} aria-hidden="true" /> Record payment
             </button>
@@ -203,7 +206,7 @@ export default function OrderDetail() {
           <div className="paytm-pos-panel__heading">
             <div>
               <h3 id="paytm-pos-heading">Paytm POS transactions</h3>
-              <p>Terminal payments are added to the bill only after Paytm status enquiry confirms success.</p>
+              <p>Terminal payments are added only after Paytm confirms success. Other payment methods and bill cancellation stay blocked until this transaction is reconciled.</p>
             </div>
           </div>
           <div className="paytm-pos-list">
