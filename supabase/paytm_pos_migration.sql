@@ -108,8 +108,6 @@ begin
   end if;
   if p_merchant_transaction_id is null
      or p_merchant_transaction_id !~ '^[A-Za-z0-9]{8,32}
-    raise exception 'Paytm merchant transaction ID must be 8 to 32 alphanumeric characters' using errcode='22023';
-  end if;
   if p_paytm_mid is null or p_paytm_tid is null or p_transaction_datetime is null then
     raise exception 'Paytm terminal configuration is incomplete' using errcode='22023';
   end if;
@@ -127,6 +125,8 @@ begin
     return jsonb_build_object('created', false, 'transaction', to_jsonb(v_existing));
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended('washnest-payment-order:' || p_order_id::text, 0));
+
   select * into v_order
   from public.orders
   where id = p_order_id
@@ -134,6 +134,14 @@ begin
 
   if not found then raise exception 'Bill not found' using errcode='P0002'; end if;
   if v_order.status = 'cancelled' then raise exception 'Cannot collect payment for a cancelled bill' using errcode='22023'; end if;
+  if exists (
+    select 1
+    from public.paytm_pos_transactions
+    where order_id = p_order_id
+      and status in ('initiating', 'accepted', 'pending', 'unknown', 'void_pending')
+  ) then
+    raise exception 'This bill already has an unresolved Paytm POS transaction' using errcode='55000';
+  end if;
 
   v_amount := round(p_amount, 2);
   if p_amount is null or v_amount <= 0 or p_amount <> v_amount then
@@ -369,9 +377,23 @@ begin
       set amount_paid=round(v_paid,2),
           amount_due=greatest(0, round(total_amount-v_paid,2)),
           payment_status=case when v_paid=0 then 'unpaid' when v_paid>=total_amount then 'paid' else 'partial' end,
-          payment_mode=(select p.mode from public.payments p where p.order_id=v_txn.order_id and p.status='captured' order by p.received_at desc limit 1),
+          payment_mode=(
+            select case
+              when count(*)=0 then null
+              when count(distinct p.mode)=1 then min(p.mode)
+              else 'mixed'
+            end
+            from public.payments p
+            where p.order_id=v_txn.order_id and p.status='captured'
+          ),
           updated_at=now()
       where id=v_txn.order_id;
+
+      update public.customers c
+      set outstanding_balance=round(c.outstanding_balance + v_txn.amount, 2),
+          updated_at=now()
+      from public.orders o
+      where o.id=v_txn.order_id and c.id=o.customer_id;
 
       update public.paytm_pos_transactions
       set status='voided', void_response=p_response, voided_at=now(),
@@ -410,6 +432,13 @@ begin
 
     if v_success then
       if v_txn.payment_id is null then
+        -- Mark the current transaction successful inside this same database
+        -- transaction before recording its payment. The payment RPC rejects
+        -- every other unresolved POS transaction for this bill.
+        update public.paytm_pos_transactions
+        set status='success', last_status_response=p_response, updated_at=now()
+        where id=p_transaction_id;
+
         v_payment_id := public.record_washnest_payment(
           v_txn.order_id,
           jsonb_build_object(
@@ -897,3 +926,139 @@ grant execute on function public.complete_washnest_paytm_pos_status(bigint,jsonb
 
 comment on table public.paytm_pos_transactions is
   'Paytm Wireless EDC sale/status/void ledger. Merchant keys remain in Cloudflare Worker secrets; a payment is captured only after status enquiry returns success.';
+
+-- Serialize normal payments and EDC transaction creation per bill. This closes
+-- the race where a browser-side check could pass just before an EDC sale began.
+create or replace function public.record_washnest_payment(
+  p_order_id bigint,
+  p_payload jsonb,
+  p_actor uuid,
+  p_idempotency_key text
+) returns bigint
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $washnest_record_payment$
+declare
+  v_order public.orders%rowtype;
+  v_payment_id bigint;
+  v_existing bigint;
+  v_amount numeric(12,2);
+  v_mode text;
+  v_now timestamptz := now();
+begin
+  if p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 128 then
+    raise exception 'A valid idempotency key is required' using errcode = '22023';
+  end if;
+
+  insert into public.billing_idempotency(operation,idempotency_key)
+  values ('record_payment',p_idempotency_key)
+  on conflict (operation,idempotency_key) do nothing;
+  if not found then
+    select result_id into v_existing from public.billing_idempotency
+    where operation='record_payment' and idempotency_key=p_idempotency_key;
+    if v_existing is not null then return v_existing; end if;
+    raise exception 'Payment request is already being processed' using errcode='40001';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('washnest-payment-order:' || p_order_id::text, 0));
+
+  select * into v_order from public.orders where id=p_order_id for update;
+  if not found then raise exception 'Order not found' using errcode='P0002'; end if;
+  if v_order.status='cancelled' then raise exception 'Cannot accept payment for cancelled orders' using errcode='22023'; end if;
+
+  if exists (
+    select 1
+    from public.paytm_pos_transactions
+    where order_id=p_order_id
+      and status in ('initiating', 'accepted', 'pending', 'unknown', 'void_pending')
+  ) then
+    raise exception 'This bill has an unresolved Paytm POS transaction. Check the terminal before recording another payment.'
+      using errcode='55000';
+  end if;
+
+  v_amount := round(coalesce((p_payload->>'amount')::numeric,0),2);
+  v_mode := coalesce(p_payload->>'mode','cash');
+  if v_amount <= 0 then raise exception 'Payment amount must be positive' using errcode='22023'; end if;
+  if v_amount > v_order.amount_due then raise exception 'Payment exceeds amount due' using errcode='22023'; end if;
+  if v_mode not in ('cash','upi','card','bank_transfer','other') then
+    raise exception 'Invalid payment mode' using errcode='22023';
+  end if;
+
+  insert into public.payments(order_id,amount,mode,reference,received_by,notes,received_at)
+  values (p_order_id,v_amount,v_mode,nullif(p_payload->>'reference',''),
+    coalesce((select display_name from public.staff_users where auth_user_id=p_actor),'Staff'),
+    nullif(p_payload->>'notes',''),v_now)
+  returning id into v_payment_id;
+
+  update public.orders
+  set amount_paid=round(amount_paid + v_amount,2),
+      amount_due=greatest(0,round(amount_due-v_amount,2)),
+      payment_status=case when greatest(0,round(amount_due-v_amount,2))=0 then 'paid' else 'partial' end,
+      payment_mode=case
+        when payment_mode is null or payment_mode='' then v_mode
+        when payment_mode=v_mode then v_mode
+        else 'mixed'
+      end,
+      updated_at=v_now
+  where id=p_order_id;
+
+  update public.customers
+  set outstanding_balance=greatest(0,round(outstanding_balance-v_amount,2)), updated_at=v_now
+  where id=v_order.customer_id;
+
+  insert into public.audit_logs(actor_user_id,action,entity_type,entity_id,details)
+  values(p_actor,'payment.recorded','payment',v_payment_id::text,
+    jsonb_build_object('order_id',p_order_id,'amount',v_amount,'mode',v_mode));
+
+  update public.billing_idempotency set result_id=v_payment_id
+  where operation='record_payment' and idempotency_key=p_idempotency_key;
+
+  return v_payment_id;
+end;
+$washnest_record_payment$;
+
+-- Claim a void before making the external API call. Concurrent clicks return
+-- the same in-flight transaction instead of issuing duplicate terminal voids.
+create or replace function public.claim_washnest_paytm_pos_void_request(
+  p_transaction_id bigint,
+  p_actor uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $paytm_void_claim$
+declare
+  v_txn public.paytm_pos_transactions%rowtype;
+begin
+  select * into v_txn
+  from public.paytm_pos_transactions
+  where id=p_transaction_id
+  for update;
+
+  if not found then raise exception 'Paytm POS transaction not found' using errcode='P0002'; end if;
+  if v_txn.status='void_pending' then
+    return jsonb_build_object('created', false, 'transaction', to_jsonb(v_txn));
+  end if;
+  if v_txn.status <> 'success' then
+    raise exception 'Only a successful, non-voided Paytm POS sale can be voided' using errcode='22023';
+  end if;
+
+  update public.paytm_pos_transactions
+  set status='void_pending', void_requested_at=now(), status_checked_at=null, updated_at=now()
+  where id=p_transaction_id
+  returning * into v_txn;
+
+  insert into public.audit_logs(actor_user_id,action,entity_type,entity_id,details)
+  values(p_actor,'paytm_pos.void_initiated','paytm_pos_transaction',v_txn.id::text,
+    jsonb_build_object('order_id',v_txn.order_id,'amount',v_txn.amount));
+
+  return jsonb_build_object('created', true, 'transaction', to_jsonb(v_txn));
+end;
+$paytm_void_claim$;
+
+
+revoke all on function public.record_washnest_payment(bigint,jsonb,uuid,text) from public, anon, authenticated;
+revoke all on function public.claim_washnest_paytm_pos_void_request(bigint,uuid) from public, anon, authenticated;
+grant execute on function public.record_washnest_payment(bigint,jsonb,uuid,text) to service_role;
+grant execute on function public.claim_washnest_paytm_pos_void_request(bigint,uuid) to service_role;
