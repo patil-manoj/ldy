@@ -38,7 +38,14 @@ export default function Settings() {
     if (dirtyKeys.length === 0) return;
     setSaving(true);
     try {
-      await Promise.all(dirtyKeys.map((key) => updateSetting(key, edited[key])));
+      const orderedKeys = [...dirtyKeys].sort((left, right) => {
+        if (left === 'financial_year') return -1;
+        if (right === 'financial_year') return 1;
+        if (left === 'next_order_number') return 1;
+        if (right === 'next_order_number') return -1;
+        return left.localeCompare(right);
+      });
+      for (const key of orderedKeys) await updateSetting(key, edited[key]);
       setSettings({ ...edited });
       toast.success('Business settings saved');
     } catch (error) {

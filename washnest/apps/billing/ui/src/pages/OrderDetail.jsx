@@ -99,8 +99,11 @@ export default function OrderDetail() {
               <ArrowRight size={17} aria-hidden="true" /> {nextStatus.replace(/_/g, ' ')}
             </button>
           )}
-          {order.status !== 'cancelled' && order.status !== 'delivered' && (
+          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) <= 0 && (
             <button className="btn btn--danger" onClick={() => handleStatusChange('cancelled')}><Ban size={16} aria-hidden="true" /> Cancel</button>
+          )}
+          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) > 0 && (
+            <span className="text-muted" role="note">A paid order needs a recorded refund before cancellation.</span>
           )}
           {order.payment_status !== 'paid' && order.status !== 'cancelled' && (
             <button className="btn btn--success" onClick={() => { setPayForm(f => ({ ...f, amount: String(order.amount_due) })); setShowPayModal(true); }}>

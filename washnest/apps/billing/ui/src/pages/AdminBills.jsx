@@ -54,7 +54,7 @@ export default function AdminBills() {
 
       <div className="admin-delete-note">
         <TriangleAlert size={18} aria-hidden="true" />
-        <span>Deleting a bill also removes its payments and history, then recalculates the customer totals.</span>
+        <span>Only unpaid, undelivered bills can be deleted. Paid or delivered records are preserved so payment history and customer balances remain auditable.</span>
       </div>
 
       <form className="filters" onSubmit={handleSearch}>
@@ -93,7 +93,7 @@ export default function AdminBills() {
                     <td><span className={`badge badge--${order.status}`}>{order.status.replace(/_/g, ' ')}</span></td>
                     <td>{new Date(order.created_at).toLocaleDateString('en-IN')}</td>
                     <td>
-                      <button className="btn btn--danger btn--sm" type="button" onClick={() => handleDelete(order)} disabled={deletingId === order.id}>
+                      <button className="btn btn--danger btn--sm" type="button" onClick={() => handleDelete(order)} disabled={deletingId === order.id || Number(order.amount_paid) > 0 || order.status === 'delivered'} title={Number(order.amount_paid) > 0 || order.status === 'delivered' ? 'Paid or delivered bills cannot be deleted' : 'Delete unpaid bill'}>
                         <Trash2 size={15} aria-hidden="true" /> {deletingId === order.id ? 'Deleting…' : 'Delete'}
                       </button>
                     </td>

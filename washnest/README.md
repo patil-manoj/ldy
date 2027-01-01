@@ -7,11 +7,13 @@ Technology stack for **Wash Nest**, a local laundry shop in Banashankari, South 
 ```
 Customer → Next.js website → WhatsApp
 
-Owner phone/computer → React billing PWA on a static host
-                               │
-                               ├── Supabase records via browser SDK
-                               ├── Print / WhatsApp bill sharing
-                               └── Manual JSON backup and restore
+Owner / staff → React billing PWA on Cloudflare Pages
+                       │
+                       ├── Pages Functions billing API
+                       ├── Supabase Auth + staff roles
+                       ├── Supabase PostgreSQL via server-side Worker secret
+                       ├── Print / WhatsApp bill sharing
+                       └── Owner-only JSON backup and restore
 ```
 
 ## Monorepo Structure
@@ -19,7 +21,7 @@ Owner phone/computer → React billing PWA on a static host
 ```
 washnest/
 ├── apps/
-│   ├── billing/          # React PWA + Supabase — static billing frontend
+│   ├── billing/          # React PWA + Cloudflare Pages Functions API
 │   └── website/          # Next.js 14 — public website (Vercel)
 ├── services/
 │   └── whatsapp-bot/     # Node.js webhook — WhatsApp bot (Render.com)
@@ -51,7 +53,7 @@ Configure the Supabase variables and create the admin user described in
 ```bash
 cd apps/billing/ui
 npm install
-npm run build          # Outputs to apps/billing/static/
+npm run build          # Outputs to apps/billing/ui/dist/
 ```
 
 ### 3. Cloudflare Tunnel
@@ -116,7 +118,7 @@ Schedule via Windows Task Scheduler for nightly runs.
 | Layer | Tool |
 |-------|------|
 | Billing app | React PWA (Vite) |
-| Billing storage | Supabase PostgreSQL + JSON export/import |
+| Billing storage | Supabase PostgreSQL via Cloudflare Pages Functions |
 | Website | Next.js 14 + Tailwind CSS |
 | WhatsApp bot | Node.js + Express |
 | Tunnel | Cloudflare Tunnel |

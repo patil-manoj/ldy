@@ -25,7 +25,6 @@ import {
   getRoundedWeight,
   getSettings,
   lookupCustomer,
-  recordPayment,
 } from '../api';
 import { formatMoney, roundCurrency, SERVICES, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
@@ -253,18 +252,8 @@ export default function InvoiceDesk() {
         token_number: orderOptions.token_number || null,
         weight_kg: roundedWeight,
         items,
+        initial_payment: amountPaid > 0 ? { amount: amountPaid, mode: payment.mode } : null,
       });
-
-      if (amountPaid > 0) {
-        try {
-          await recordPayment(order.id, {
-            amount: amountPaid,
-            mode: payment.mode,
-          });
-        } catch (error) {
-          toast.error(`Bill created, but payment was not recorded: ${error.message}`);
-        }
-      }
 
       toast.success(`${order.order_number} created`);
       navigate(`/orders/${order.id}`, { state: { justCreated: true } });

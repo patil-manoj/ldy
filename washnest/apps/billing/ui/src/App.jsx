@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import {
@@ -26,13 +26,13 @@ import Expenses from './pages/Expenses';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import AdminBills from './pages/AdminBills';
-import AdminGate from './components/AdminGate';
+import { BillingAuthContext } from './components/BillingAuthGate';
 
 const NAV_GROUPS = [
   {
     label: 'Workspace',
     items: [
-      // { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/orders/new', icon: ReceiptText, label: 'New bill', primary: true },
       { to: '/orders', icon: ClipboardList, label: 'Orders' },
       { to: '/customers', icon: Users, label: 'Customers' },
@@ -42,7 +42,7 @@ const NAV_GROUPS = [
     label: 'Business',
     items: [
       { to: '/expenses', icon: WalletCards, label: 'Expenses' },
-      // { to: '/reports', icon: BarChart3, label: 'Reports' },
+      { to: '/reports', icon: BarChart3, label: 'Reports' },
     ],
   },
   {
@@ -58,6 +58,22 @@ const NAV_GROUPS = [
 export default function App() {
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
+  const auth = useContext(BillingAuthContext);
+  const role = auth?.role || auth?.profile?.role;
+  const canManage = role === 'owner' || role === 'manager';
+  const isOwner = role === 'owner';
+  const navGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (role === 'staff' && !['/orders'].includes(item.to)) return false;
+      if (role === 'staff' && item.to === '/orders/new') return false;
+      if (item.to === '/dashboard' || item.to === '/reports') return canManage;
+      if (item.to === '/expenses') return canManage;
+      if (item.to === '/admin/bills' || item.to === '/prices') return canManage;
+      if (item.to === '/settings') return isOwner;
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
   return (
     <>
       <Toaster
@@ -93,7 +109,7 @@ export default function App() {
           </div>
 
           <nav className="sidebar__nav" aria-label="Main navigation">
-            {NAV_GROUPS.map((group) => (
+            {navGroups.map((group) => (
               <div className="nav-group" key={group.label}>
                 <p className="nav-group__label">{group.label}</p>
                 <ul>
@@ -132,18 +148,18 @@ export default function App() {
 
         <main className="main" id="main-content">
           <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/" element={<Navigate to="/orders" replace />} />
+            <Route path="/dashboard" element={canManage ? <Dashboard /> : <Navigate to="/orders" replace />} />
             <Route path="/orders" element={<Orders />} />
-            <Route path="/orders/new" element={<InvoiceDesk />} />
+            <Route path="/orders/new" element={role !== 'staff' ? <InvoiceDesk /> : <Navigate to="/orders" replace />} />
             <Route path="/orders/:id" element={<OrderDetail />} />
-            <Route path="/customers" element={<Customers />} />
-            <Route path="/customers/:id" element={<CustomerDetail />} />
-            <Route path="/admin/bills" element={<AdminGate><AdminBills /></AdminGate>} />
-            <Route path="/prices" element={<AdminGate><PriceListPage /></AdminGate>} />
-            <Route path="/expenses" element={<Expenses />} />
-            <Route path="/reports" element={<Reports />} />
-            <Route path="/settings" element={<AdminGate><Settings /></AdminGate>} />
+            <Route path="/customers" element={role !== 'staff' ? <Customers /> : <Navigate to="/orders" replace />} />
+            <Route path="/customers/:id" element={role !== 'staff' ? <CustomerDetail /> : <Navigate to="/orders" replace />} />
+            <Route path="/admin/bills" element={canManage ? <AdminBills /> : <Navigate to="/orders" replace />} />
+            <Route path="/prices" element={canManage ? <PriceListPage /> : <Navigate to="/orders" replace />} />
+            <Route path="/expenses" element={canManage ? <Expenses /> : <Navigate to="/orders" replace />} />
+            <Route path="/reports" element={canManage ? <Reports /> : <Navigate to="/orders" replace />} />
+            <Route path="/settings" element={isOwner ? <Settings /> : <Navigate to="/orders" replace />} />
           </Routes>
         </main>
       </div>
