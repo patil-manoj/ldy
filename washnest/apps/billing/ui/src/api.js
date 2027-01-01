@@ -174,6 +174,42 @@ export async function recordPayment(orderId, body) {
   return result;
 }
 
+export async function getPaytmPOSConfig() {
+  return apiRequest("paytm/config");
+}
+
+export async function startPaytmPOSPayment(orderId, amount) {
+  const id = requireId(orderId);
+  const normalizedAmount = Number(amount);
+  if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+    throw new Error("Enter a valid Paytm POS amount.");
+  }
+  const signature = normalizedAmount.toFixed(2);
+  const storageKey = "washnest.pending.paytm-pos." + id + "." + signature;
+  const key = pendingKey(storageKey);
+  const result = await apiRequest("orders/" + id + "/paytm", {
+    method: "POST",
+    body: { amount: normalizedAmount },
+    idempotencyKey: key
+  });
+  clearPendingKey(storageKey);
+  return result;
+}
+
+export async function checkPaytmPOSStatus(orderId, transactionId) {
+  return apiRequest("orders/" + requireId(orderId) + "/paytm/" + requireId(transactionId) + "/status", {
+    method: "POST",
+    body: {}
+  });
+}
+
+export async function voidPaytmPOSPayment(orderId, transactionId) {
+  return apiRequest("orders/" + requireId(orderId) + "/paytm/" + requireId(transactionId) + "/void", {
+    method: "POST",
+    body: {}
+  });
+}
+
 export async function getPriceList(params = {}) {
   return apiRequest("prices?" + queryString(params));
 }
