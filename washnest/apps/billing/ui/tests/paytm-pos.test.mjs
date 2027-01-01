@@ -46,10 +46,16 @@ test("Paytm status response distinguishes success, pending and failed", () => {
     body: { resultInfo: { resultStatus: "S", resultCodeId: "0000" } }
   }), "success");
   assert.equal(classifyPaytmResponse({
+    body: { resultInfo: { resultStatus: "01", resultCodeId: "00", resultCode: "SUCCESS" } }
+  }), "success");
+  assert.equal(classifyPaytmResponse({
     body: { resultInfo: { resultStatus: "U", resultCodeId: "0010" } }
   }), "pending");
   assert.equal(classifyPaytmResponse({
     body: { resultInfo: { resultStatus: "F", resultCodeId: "0011" } }
+  }), "failed");
+  assert.equal(classifyPaytmResponse({
+    body: { resultInfo: { resultStatus: "F", resultCodeId: "0182" } }
   }), "failed");
 });
 
