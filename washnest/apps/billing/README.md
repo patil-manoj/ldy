@@ -231,7 +231,7 @@ After `supabase/billing_backend_migration.sql` has been applied, run:
 supabase/paytm_pos_migration.sql
 ```
 
-This creates the server-only `paytm_pos_transactions` ledger, status/void reconciliation functions, and a `payments.status` field. Existing payments default to `captured`; confirmed EDC reversals are marked `voided` and excluded from dashboard and daily collection totals. The migration is separate from the original billing backend migration and should be run once per Supabase project.
+This creates the server-only `paytm_pos_transactions` ledger, status/void reconciliation functions, and a `payments.status` field. Existing payments default to `captured`; confirmed EDC reversals are marked `voided` and excluded from dashboard and daily collection totals. The migration is separate from the original billing backend migration and should be run once per Supabase project. A full billing backup restore truncates and recreates order data, so the POS transaction ledger is intentionally cleared during that operation; retain Paytm settlement records separately for audit.
 
 ### Configure Cloudflare Pages
 
@@ -247,7 +247,7 @@ Add these **runtime** variables for both Preview and Production. Start with Payt
 | `PAYTM_POS_MERCHANT_KEY` | Merchant checksum key; store as an encrypted Cloudflare secret |
 | `PAYTM_POS_VERSION` | Optional; defaults to `3.1` |
 
-Use the staging MID, TID and key together with `PAYTM_POS_ENV=staging`. Do not mix staging and production credentials. The application selects the Paytm host server-side:
+Use the staging MID, TID and key together with `PAYTM_POS_ENV=staging`. Do not mix staging and production credentials. Reconcile every open `initiating`, `accepted`, `pending`, `unknown` or `void_pending` terminal transaction before switching the environment or replacing its credentials. The application selects the Paytm host server-side:
 
 - Staging: `https://securegw-stage.paytmpayments.in`
 - Production: `https://securegw-edc.paytmpayments.in`
