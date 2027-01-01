@@ -100,19 +100,6 @@ python scripts/backup.py
 
 Schedule via Windows Task Scheduler for nightly runs.
 
-## Cost
-
-| Service | Cost |
-|---------|------|
-| Domain (washnest.in) | ~₹800/year |
-| Vercel (website) | Free |
-| Render.com (WhatsApp bot) | Free |
-| Cloudflare Tunnel | Free |
-| Meta WhatsApp API | Free (1000 conv/mo) |
-| Supabase | Free tier |
-| Google Drive backup | Free (15GB) |
-| **Total** | **~₹800/year** |
-
 ## Tech Stack
 
 | Layer | Tool |
