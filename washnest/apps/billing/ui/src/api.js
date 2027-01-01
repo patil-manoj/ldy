@@ -174,11 +174,11 @@ export async function recordPayment(orderId, body) {
   return result;
 }
 
-export async function getPaytmPOSConfig() {
+export async function getPaytmPosConfig() {
   return apiRequest("paytm/config");
 }
 
-export async function startPaytmPOSPayment(orderId, amount) {
+export async function startPaytmPosPayment(orderId, amount) {
   const id = requireId(orderId);
   const normalizedAmount = Number(amount);
   if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
@@ -196,14 +196,14 @@ export async function startPaytmPOSPayment(orderId, amount) {
   return result;
 }
 
-export async function checkPaytmPOSStatus(orderId, transactionId) {
+export async function checkPaytmPosStatus(orderId, transactionId) {
   return apiRequest("orders/" + requireId(orderId) + "/paytm/" + requireId(transactionId) + "/status", {
     method: "POST",
     body: {}
   });
 }
 
-export async function voidPaytmPOSPayment(orderId, transactionId) {
+export async function voidPaytmPosPayment(orderId, transactionId) {
   return apiRequest("orders/" + requireId(orderId) + "/paytm/" + requireId(transactionId) + "/void", {
     method: "POST",
     body: {}

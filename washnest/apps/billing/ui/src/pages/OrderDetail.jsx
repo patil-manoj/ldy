@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowRight, Ban, CheckCircle2, IndianRupee, MessageCircle, Printer, Zap } from 'lucide-react';
 import {
   getOrder,
   getSettings,
-  getPaytmPOSConfig,
+  getPaytmPosConfig,
   updateOrderStatus,
   recordPayment,
-  startPaytmPOSPayment,
-  checkPaytmPOSStatus,
-  voidPaytmPOSPayment,
+  startPaytmPosPayment,
+  checkPaytmPosStatus,
+  voidPaytmPosPayment,
 } from '../api';
 import { formatMoney, SERVICE_LABELS, settingsToObject } from '../lib/billing';
 
@@ -25,43 +25,60 @@ export default function OrderDetail() {
   const [payForm, setPayForm] = useState({ amount: '', mode: 'cash', reference: '', received_by: '' });
   const [paytmPosEnabled, setPaytmPosEnabled] = useState(false);
 
-  const load = () => getOrder(id).then(setOrder).catch(console.error);
-  useEffect(() => { load(); }, [id]);
+  const load = useCallback(
+    () => getOrder(id).then(setOrder).catch((error) => console.error("Could not load bill", error)),
+    [id]
+  );
+
+  useEffect(() => {
+    setOrder(null);
+    load();
+  }, [load]);
   useEffect(() => {
     getSettings()
       .then((settingList) => setSettings(settingsToObject(settingList)))
       .catch(console.error);
-    getPaytmPOSConfig()
+    getPaytmPosConfig()
       .then((config) => setPaytmPosEnabled(Boolean(config.enabled)))
       .catch(() => setPaytmPosEnabled(false));
   }, []);
 
   useEffect(() => {
-    if (!order?.id) return undefined;
+    if (!order?.id || String(order.id) !== String(id)) return undefined;
+
     const pending = (order.paytm_pos_transactions || []).find((transaction) =>
       ['initiating', 'accepted', 'pending', 'unknown', 'void_pending'].includes(transaction.status)
     );
     if (!pending) return undefined;
-    const isVoid = pending.status === 'void_pending';
-    const lastCheck = isVoid
+
+    const lastCheck = pending.status === 'void_pending'
       ? (pending.status_checked_at || pending.void_requested_at || pending.created_at)
       : (pending.status_checked_at || pending.created_at);
     const dueAt = new Date(lastCheck).getTime() + 10000;
+    let active = true;
+
     const timer = setTimeout(async () => {
       try {
-        await checkPaytmPOSStatus(order.id, pending.id);
+        await checkPaytmPosStatus(order.id, pending.id);
       } catch (error) {
         console.warn('Paytm POS status enquiry will be retried', error);
       } finally {
-        load();
+        if (active) load();
       }
     }, Math.max(0, dueAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [order?.id, order?.paytm_pos_transactions]);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id, order?.id, order?.paytm_pos_transactions, load]);
 
   if (!order) return <p>Loading…</p>;
 
   const currentIdx = STATUS_FLOW.indexOf(order.status);
+  const hasUnresolvedPaytmTransaction = (order.paytm_pos_transactions || []).some((transaction) =>
+    ['initiating', 'accepted', 'pending', 'unknown', 'void_pending'].includes(transaction.status)
+  );
 
   const handleStatusChange = async (newStatus) => {
     try {
@@ -75,7 +92,7 @@ export default function OrderDetail() {
     if (!payForm.amount || Number(payForm.amount) <= 0) return toast.error('Enter a valid amount');
     try {
       if (payForm.mode === 'paytm_pos') {
-        await startPaytmPOSPayment(order.id, Number(payForm.amount));
+        await startPaytmPosPayment(order.id, Number(payForm.amount));
         toast.success('Paytm POS request sent. Confirm the payment on the terminal.');
       } else {
         await recordPayment(order.id, { ...payForm, amount: Number(payForm.amount) });
@@ -89,7 +106,7 @@ export default function OrderDetail() {
 
   const handlePaytmStatusCheck = async (transaction) => {
     try {
-      await checkPaytmPOSStatus(order.id, transaction.id);
+      await checkPaytmPosStatus(order.id, transaction.id);
       load();
     } catch (error) {
       toast.error(error.message);
@@ -100,7 +117,7 @@ export default function OrderDetail() {
     const confirmed = window.confirm('Void this successful Paytm POS transaction? The bill balance will be restored only after Paytm confirms the void.');
     if (!confirmed) return;
     try {
-      await voidPaytmPOSPayment(order.id, transaction.id);
+      await voidPaytmPosPayment(order.id, transaction.id);
       toast.success('Void request sent. Waiting for Paytm confirmation.');
       load();
     } catch (error) {
@@ -161,13 +178,13 @@ export default function OrderDetail() {
               <ArrowRight size={17} aria-hidden="true" /> {nextStatus.replace(/_/g, ' ')}
             </button>
           )}
-          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) <= 0 && (
+          {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) <= 0 && !hasUnresolvedPaytmTransaction && (
             <button className="btn btn--danger" onClick={() => handleStatusChange('cancelled')}><Ban size={16} aria-hidden="true" /> Cancel</button>
           )}
           {order.status !== 'cancelled' && order.status !== 'delivered' && Number(order.amount_paid) > 0 && (
             <span className="text-muted" role="note">A paid order needs a recorded refund before cancellation.</span>
           )}
-          {order.payment_status !== 'paid' && order.status !== 'cancelled' && (
+          {order.payment_status !== 'paid' && order.status !== 'cancelled' && !hasUnresolvedPaytmTransaction && (
             <button className="btn btn--success" onClick={() => { setPayForm(f => ({ ...f, amount: String(order.amount_due), mode: 'cash' })); setShowPayModal(true); }}>
               <IndianRupee size={17} aria-hidden="true" /> Record payment
             </button>
@@ -189,7 +206,7 @@ export default function OrderDetail() {
           <div className="paytm-pos-panel__heading">
             <div>
               <h3 id="paytm-pos-heading">Paytm POS transactions</h3>
-              <p>Terminal payments are added to the bill only after Paytm status enquiry confirms success.</p>
+              <p>Terminal payments are added only after Paytm confirms success. Other payment methods and bill cancellation stay blocked until this transaction is reconciled.</p>
             </div>
           </div>
           <div className="paytm-pos-list">

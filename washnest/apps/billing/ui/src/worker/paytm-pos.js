@@ -72,14 +72,26 @@ export async function verifyPaytmChecksum(body, merchantKey, checksum) {
 }
 
 export function getPaytmPosConfigStatus(env = {}) {
-  const enabled = env.PAYTM_POS_ENABLED === "true"
-    && Boolean(env.PAYTM_POS_MID)
-    && Boolean(env.PAYTM_POS_TID)
-    && Boolean(env.PAYTM_POS_CHANNEL_ID)
-    && Boolean(env.PAYTM_POS_MERCHANT_KEY);
+  const mid = String(env.PAYTM_POS_MID || "").trim();
+  const tid = String(env.PAYTM_POS_TID || "").trim();
+  const channelId = String(env.PAYTM_POS_CHANNEL_ID || "").trim();
+  const merchantKey = String(env.PAYTM_POS_MERCHANT_KEY || "");
+  const requestedEnvironment = String(env.PAYTM_POS_ENV || "staging").trim().toLowerCase();
+  const supportedEnvironment = requestedEnvironment === "staging" || requestedEnvironment === "production";
+  const configured = supportedEnvironment
+    && mid.length > 0
+    && mid.length <= 20
+    && /^[A-Za-z0-9]{8}$/.test(tid)
+    && channelId.length > 0
+    && channelId.length <= 32
+    && encoder.encode(merchantKey).length === 16;
+  const enabledFlag = env.PAYTM_POS_ENABLED === "true";
+
   return {
-    enabled,
-    environment: env.PAYTM_POS_ENV === "production" ? "production" : "staging"
+    enabled: enabledFlag && configured,
+    configured,
+    ledgerEnabled: env.PAYTM_POS_LEDGER_ENABLED === "true" || enabledFlag,
+    environment: requestedEnvironment === "production" ? "production" : "staging"
   };
 }
 
@@ -91,19 +103,15 @@ export function getPaytmBaseUrl(environment) {
 
 export function getPaytmConfig(env = {}) {
   const status = getPaytmPosConfigStatus(env);
-  if (!status.enabled) {
-    throw new Error("Paytm POS is not enabled or its Cloudflare credentials are incomplete.");
-  }
-  const merchantKey = String(env.PAYTM_POS_MERCHANT_KEY);
-  if (encoder.encode(merchantKey).length !== 16) {
-    throw new Error("PAYTM_POS_MERCHANT_KEY must be exactly 16 bytes.");
+  if (!status.configured) {
+    throw new Error("Paytm POS credentials are incomplete or invalid.");
   }
   return {
     mid: String(env.PAYTM_POS_MID).trim(),
     tid: String(env.PAYTM_POS_TID).trim(),
     channelId: String(env.PAYTM_POS_CHANNEL_ID).trim(),
-    merchantKey,
-    version: String(env.PAYTM_POS_VERSION || "3.1"),
+    merchantKey: String(env.PAYTM_POS_MERCHANT_KEY),
+    version: String(env.PAYTM_POS_VERSION || "3.1").trim(),
     environment: status.environment,
     baseUrl: getPaytmBaseUrl(status.environment)
   };
@@ -129,7 +137,9 @@ export function toPaytmPaise(amount) {
   const value = Number(amount);
   if (!Number.isFinite(value) || value <= 0) throw new Error("Paytm POS amount must be positive.");
   const paise = Math.round((value + Number.EPSILON) * 100);
-  if (!Number.isSafeInteger(paise) || paise <= 0) throw new Error("Paytm POS amount is outside the supported range.");
+  if (!Number.isSafeInteger(paise) || paise <= 0 || String(paise).length > 12) {
+    throw new Error("Paytm POS amount is outside the supported 12-digit paise range.");
+  }
   return String(paise);
 }
 
@@ -186,12 +196,13 @@ export function classifyPaytmResponse(payload) {
 
   if (status === "S" || status === "SUCCESS" || codeId === "0000" || code === "SUCCESS") return "success";
   if (status === "F" || status === "FAILED" || status === "FAIL" || code === "FAIL" || code === "FAILED"
-      || ["0002", "0007", "0011", "0012", "0090", "0180", "0182", "0330", "0333", "0404"].includes(codeId)) return "failed";
+      || [
+        "0002", "0007", "0011", "0012", "0022", "0029", "0090", "0180",
+        "0182", "0233", "0330", "0333", "0404", "0902", "1809", "1810",
+        "1813", "1814", "1815", "1825", "9001"
+      ].includes(codeId)) return "failed";
   if (status === "U" || status === "PENDING" || ["0010", "0030"].includes(codeId)) return "pending";
   if (status === "A" || status === "ACCEPTED" || status === "ACCEPTED_SUCCESS" || codeId === "0009") return "accepted";
   return "unknown";
 }
 
-export function paytmResultInfo(payload) {
-  return payload?.body?.resultInfo || payload?.resultInfo || payload?.body?.resultinfo || {};
-}

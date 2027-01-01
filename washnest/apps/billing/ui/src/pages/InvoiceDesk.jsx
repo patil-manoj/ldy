@@ -24,8 +24,8 @@ import {
   getPriceList,
   getRoundedWeight,
   getSettings,
-  getPaytmPOSConfig,
-  startPaytmPOSPayment,
+  getPaytmPosConfig,
+  startPaytmPosPayment,
   lookupCustomer,
 } from '../api';
 import { formatMoney, roundCurrency, SERVICES, SERVICE_LABELS, settingsToObject } from '../lib/billing';
@@ -77,7 +77,7 @@ export default function InvoiceDesk() {
         setSettings(settingsToObject(settingList));
       })
       .catch(() => toast.error('Could not load billing data'));
-    getPaytmPOSConfig()
+    getPaytmPosConfig()
       .then((config) => setPaytmPosEnabled(Boolean(config.enabled)))
       .catch(() => setPaytmPosEnabled(false));
   }, []);
@@ -270,7 +270,7 @@ export default function InvoiceDesk() {
       toast.success(`${order.order_number} created`);
       if (payment.mode === 'paytm_pos' && amountPaid > 0) {
         try {
-          await startPaytmPOSPayment(order.id, amountPaid);
+          await startPaytmPosPayment(order.id, amountPaid);
           toast.success('Paytm POS request sent. Confirm the payment on the terminal.');
         } catch (posError) {
           toast.error(`Bill created. Paytm POS request could not be confirmed: ${posError.message}`);
