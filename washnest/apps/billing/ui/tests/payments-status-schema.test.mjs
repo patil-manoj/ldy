@@ -33,6 +33,6 @@ test("dashboard and daily report gracefully support legacy schemas", () => {
   assert.match(worker, /async function capturedPayments\(env, window\)/);
   assert.ok(worker.includes('message.includes("payments.status")'));
   assert.ok(worker.includes('message.includes("does not exist")'));
-  assert.equal((worker.match(/capturedPayments\(env, window\)/g) || []).length, 2);
+  assert.equal((worker.match(/capturedPayments\(env, window\)/g) || []).length, 3);
   assert.doesNotMatch(worker, /allRows\(env, "payments", \{ status: "eq\.captured"/);
 });
