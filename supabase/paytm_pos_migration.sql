@@ -110,8 +110,15 @@ begin
      or p_merchant_transaction_id !~ '^[A-Za-z0-9]{8,32}$' then
     raise exception 'Paytm merchant transaction ID must be 8 to 32 alphanumeric characters' using errcode='22023';
   end if;
-  if p_paytm_mid is null or p_paytm_tid is null or p_transaction_datetime is null then
-    raise exception 'Paytm terminal configuration is incomplete' using errcode='22023';
+  if p_paytm_mid is null or length(btrim(p_paytm_mid)) = 0 or length(btrim(p_paytm_mid)) > 20 then
+    raise exception 'Paytm MID must contain 1 to 20 characters' using errcode='22023';
+  end if;
+  if p_paytm_tid is null or p_paytm_tid !~ '^[A-Za-z0-9]{8}$' then
+    raise exception 'Paytm TID must contain exactly 8 alphanumeric characters' using errcode='22023';
+  end if;
+  if p_transaction_datetime is null
+     or p_transaction_datetime !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$' then
+    raise exception 'Paytm transaction time must use yyyy-MM-dd HH:mm:ss' using errcode='22023';
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(p_idempotency_key, 0));
