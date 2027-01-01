@@ -333,7 +333,7 @@ begin
       set amount_paid=round(v_paid,2),
           amount_due=greatest(0, round(total_amount-v_paid,2)),
           payment_status=case when v_paid=0 then 'unpaid' when v_paid>=total_amount then 'paid' else 'partial' end,
-          payment_mode=case when v_paid=0 then null else payment_mode end,
+          payment_mode=(select p.mode from public.payments p where p.order_id=v_txn.order_id and p.status='captured' order by p.received_at desc limit 1),
           updated_at=now()
       where id=v_txn.order_id;
 
