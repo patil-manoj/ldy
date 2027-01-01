@@ -40,6 +40,36 @@ create table if not exists public.billing_idempotency (
   unique(operation, idempotency_key)
 );
 
+-- Payment status is part of core billing: dashboard and daily reports use it
+-- to exclude reversed payments, even when Paytm POS is not configured.
+alter table public.payments
+  add column if not exists status text not null default 'captured';
+
+update public.payments
+set status = 'captured'
+where status is null;
+
+alter table public.payments
+  alter column status set default 'captured',
+  alter column status set not null;
+
+do $payment_status_check$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'payments_status_check'
+      and conrelid = 'public.payments'::regclass
+  ) then
+    alter table public.payments
+      add constraint payments_status_check check (status in ('captured', 'voided'));
+  end if;
+end;
+$payment_status_check$;
+
+create index if not exists payments_status_received_idx
+  on public.payments(status, received_at desc);
+
 insert into public.settings(key,value) values
   ('shop_name','Wash Nest'),
   ('shop_phone',''),
