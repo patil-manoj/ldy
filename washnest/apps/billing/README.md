@@ -66,6 +66,8 @@ Run only:
 
 in the Supabase SQL Editor. The migration adds staff profiles, audit records, bill counters and idempotency records; installs transactional billing functions; and revokes direct \`anon\` and \`authenticated\` access to business tables.
 
+If this migration was already applied before the payment-status column was added and the dashboard reports that payments.status is missing, run supabase/payments_status_compatibility_migration.sql once in the Supabase SQL Editor. The compatibility script preserves payment rows, marks existing payments as captured, and is safe to run when the column already exists.
+
 ### Fresh project
 
 Run these scripts in order:
@@ -231,7 +233,7 @@ After `supabase/billing_backend_migration.sql` has been applied, run:
 supabase/paytm_pos_migration.sql
 ```
 
-This creates the server-only `paytm_pos_transactions` ledger, status/void reconciliation functions, and a `payments.status` field. Existing payments default to `captured`; confirmed EDC reversals are marked `voided` and excluded from dashboard and daily collection totals. The migration is separate from the original billing backend migration and should be run once per Supabase project. A full billing backup restore truncates and recreates order data, so the POS transaction ledger is intentionally cleared during that operation; retain Paytm settlement records separately for audit.
+This creates the server-only `paytm_pos_transactions` ledger and the status/void reconciliation functions. The core billing schema now includes `payments.status`; this POS migration retains an idempotent column check for older installations. Confirmed EDC reversals are marked `voided` and excluded from dashboard and daily collection totals. Run this migration once per Supabase project after the core billing backend migration. A full billing backup restore truncates and recreates order data, so the POS transaction ledger is intentionally cleared during that operation; retain Paytm settlement records separately for audit.
 
 ### Configure Cloudflare Pages
 
