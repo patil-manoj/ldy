@@ -42,7 +42,7 @@ test("missing payment status errors are recognized across PostgreSQL and PostgRE
   assert.equal(isMissingPaymentsStatusColumn({
     code: "42703",
     message: "column orders.unknown_field does not exist"
-  }), true);
+  }), false);
   assert.equal(isMissingPaymentsStatusColumn({
     code: "23505",
     message: "duplicate key value violates unique constraint"
