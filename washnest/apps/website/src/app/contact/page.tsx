@@ -4,9 +4,9 @@ import { Footer } from '@/components/Footer';
 import { siteConfig } from '@/lib/config';
 
 export const metadata: Metadata = {
-  title: `Contact ${siteConfig.name} – Laundry Pickup in ${siteConfig.addressLocality} | Phone, WhatsApp, Address`,
+  title: `Contact ${siteConfig.name} – Laundry Service in ${siteConfig.addressLocality} | Phone, WhatsApp, Address`,
   description:
-    `Contact ${siteConfig.name} at ${siteConfig.phone} or WhatsApp for laundry pickup & delivery in ${siteConfig.areas.join(', ')}. Visit us at ${siteConfig.address}. Open ${siteConfig.hoursLabel}.`,
+    `Contact ${siteConfig.name} at ${siteConfig.phone} or WhatsApp for laundry washing, ironing, and dry cleaning. Drop off clothes at ${siteConfig.address}. Open ${siteConfig.hoursLabel}.`,
   alternates: { canonical: '/contact/' },
 };
 
@@ -25,7 +25,7 @@ const contactPageJsonLd = {
   '@id': `${siteConfig.url}/contact/#contact`,
   url: `${siteConfig.url}/contact/`,
   name: `Contact ${siteConfig.name}`,
-  description: `Contact ${siteConfig.name} to arrange laundry pickup and delivery in ${siteConfig.areas.join(', ')}.`,
+  description: `Visit ${siteConfig.name} for laundry washing, ironing, and dry cleaning in Banashankari.`,
   about: { '@id': `${siteConfig.url}/#business` },
   mainEntity: { '@id': `${siteConfig.url}/#business` },
 };
