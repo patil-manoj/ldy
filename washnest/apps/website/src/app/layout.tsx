@@ -5,7 +5,7 @@ import WhatsAppFloat from '@/components/WhatsAppFloat';
 
 export const metadata: Metadata = {
   title: {
-    default: `${siteConfig.name} – Laundry Service in ${siteConfig.addressLocality}, Bengaluru | Pickup & Delivery`,
+    default: `${siteConfig.name} – Laundry Service in ${siteConfig.addressLocality}, Bengaluru | Washing & Ironing`,
     template: `%s | Wash Nest`,
   },
   description: siteConfig.description,
@@ -124,10 +124,6 @@ const jsonLd = {
       },
       {
         '@type': 'OfferCatalog',
-        name: 'Pickup & Delivery',
-        itemListElement: [
-          { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Free Pickup & Delivery', description: 'Free doorstep pickup and delivery of laundry' }, price: '0', priceCurrency: 'INR' },
-        ],
       },
     ],
   },
@@ -135,19 +131,6 @@ const jsonLd = {
     '@type': 'City',
     name: area,
   })),
-  makesOffer: [
-    {
-      '@type': 'Offer',
-      itemOffered: {
-        '@type': 'Service',
-        name: 'Laundry pickup and delivery',
-        serviceType: 'Laundry pickup and delivery',
-        areaServed: siteConfig.areas.map(area => ({ '@type': 'City', name: area })),
-      },
-      price: '0',
-      priceCurrency: 'INR',
-    },
-  ],
   serviceArea: {
     '@type': 'GeoCircle',
     geoMidpoint: {
