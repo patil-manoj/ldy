@@ -122,9 +122,6 @@ const jsonLd = {
           { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Trousers Ironing' }, price: '15', priceCurrency: 'INR' },
         ],
       },
-      {
-        '@type': 'OfferCatalog',
-      },
     ],
   },
   areaServed: siteConfig.areas.map(area => ({
