@@ -22,7 +22,7 @@ Owner / staff → React billing PWA on Cloudflare Pages
 washnest/
 ├── apps/
 │   ├── billing/          # React PWA + Cloudflare Pages Functions API
-│   └── website/          # Next.js 14 — public website (Vercel)
+│   └── website/          # Next.js 14 — public website (Netlify)
 ├── services/
 │   └── whatsapp-bot/     # Node.js webhook — WhatsApp bot (Render.com)
 ├── scripts/
@@ -78,7 +78,7 @@ cd apps/website
 npm install
 cp .env.example .env.local
 npm run dev            # Development
-npm run build          # Static export for Vercel
+npm run build          # Static export for Netlify
 ```
 
 #### SEO and domain setup
