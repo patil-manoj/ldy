@@ -14,10 +14,10 @@ const AREAS = (
 
 export const siteConfig = {
   name: process.env.NEXT_PUBLIC_BUSINESS_NAME || 'Wash Nest',
-  tagline: process.env.NEXT_PUBLIC_BUSINESS_TAGLINE || 'Laundry & Ironing, Picked Up From Your Door',
+  tagline: process.env.NEXT_PUBLIC_BUSINESS_TAGLINE || 'Laundry & Ironing in Banashankari',
   description:
     process.env.NEXT_PUBLIC_BUSINESS_DESCRIPTION ||
-    'Wash Nest – Professional washing at ₹80/kg (minimum 5 kg), ironing, and dry cleaning in Banashankari, South Bengaluru. Book on WhatsApp!',
+    'Wash Nest offers washing, ironing, and dry cleaning in Banashankari, South Bengaluru. Drop off your clothes at our shop or contact us to confirm pickup availability.',
   url: (process.env.NEXT_PUBLIC_SITE_URL || 'https://washnest.netlify.app').replace(/\/+$/, ''),
   whatsappNumber: WA_NUMBER,
   whatsappLink: `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(WA_MESSAGE)}`,
