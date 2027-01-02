@@ -25,7 +25,7 @@ export function Hero() {
             <h1 className="font-display font-extrabold text-5xl sm:text-6xl lg:text-[4.5rem] leading-[1.05] tracking-tight text-white mb-8 animate-fade-up" style={{ animationDelay: '0.1s' }}>
               {siteConfig.name} –{' '}
               <span className="text-primary-300">Fresh clothes,</span>{' '}
-              cared for with care
+              beautifully cared for
             </h1>
 
             <p className="text-lg sm:text-xl text-white/60 max-w-lg mb-10 leading-relaxed animate-fade-up" style={{ animationDelay: '0.2s' }}>
