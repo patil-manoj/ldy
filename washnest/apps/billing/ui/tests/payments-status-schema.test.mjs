@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { isMissingPaymentsStatusColumn } from "../src/worker/postgrest-errors.js";
 import { readFileSync } from "node:fs";
 
 const root = new URL("../../../../../", import.meta.url);
@@ -29,10 +30,33 @@ test("standalone compatibility migration is safe for old and updated databases",
   assert.match(compatibility, /create index if not exists payments_status_received_idx/i);
 });
 
+test("missing payment status errors are recognized across PostgreSQL and PostgREST formats", () => {
+  assert.equal(isMissingPaymentsStatusColumn({
+    code: "42703",
+    message: "column payments.status does not exist"
+  }), true);
+  assert.equal(isMissingPaymentsStatusColumn({
+    code: "PGRST204",
+    message: "Could not find the 'status' column of 'payments' in the schema cache"
+  }), true);
+  assert.equal(isMissingPaymentsStatusColumn({
+    code: "42703",
+    message: "column orders.unknown_field does not exist"
+  }), false);
+  assert.equal(isMissingPaymentsStatusColumn({
+    code: "23505",
+    message: "duplicate key value violates unique constraint"
+  }), false);
+});
+
+test("compatibility migrations request a PostgREST schema refresh", () => {
+  assert.match(compatibility, /notify pgrst, 'reload schema'/i);
+  assert.match(backend, /notify pgrst, 'reload schema'/i);
+});
+
 test("dashboard and daily report gracefully support legacy schemas", () => {
   assert.match(worker, /async function capturedPayments\(env, window\)/);
-  assert.ok(worker.includes('message.includes("payments.status")'));
-  assert.ok(worker.includes('message.includes("does not exist")'));
+  assert.match(worker, /isMissingPaymentsStatusColumn\(error\)/);
   assert.equal((worker.match(/capturedPayments\(env, window\)/g) || []).length, 3);
   assert.doesNotMatch(worker, /allRows\(env, "payments", \{ status: "eq\.captured"/);
 });

@@ -33,4 +33,7 @@ $payment_status_check$;
 create index if not exists payments_status_received_idx
   on public.payments(status, received_at desc);
 
+-- Refresh PostgREST's schema cache so the new column is visible immediately.
+notify pgrst, 'reload schema';
+
 commit;

@@ -1,3 +1,4 @@
+import { isMissingPaymentsStatusColumn } from "./postgrest-errors.js";
 import {
   callPaytmPos,
   classifyPaytmResponse,
@@ -80,8 +81,14 @@ async function dbRequest(env, table, options) {
   }
   if (!response.ok) {
     const message = payload && (payload.message || payload.error_description || payload.error);
-    throw new HttpError(response.status >= 400 && response.status < 500 ? response.status : 500,
-      message || "Database request failed.");
+    const error = new HttpError(
+      response.status >= 400 && response.status < 500 ? response.status : 500,
+      message || "Database request failed."
+    );
+    error.code = payload?.code || null;
+    error.details = payload?.details || null;
+    error.hint = payload?.hint || null;
+    throw error;
   }
   return { data: payload, headers: response.headers };
 }
@@ -462,10 +469,7 @@ async function capturedPayments(env, window) {
       status: "eq.captured"
     }));
   } catch (error) {
-    const message = String(error && error.message || "").toLowerCase();
-    const statusColumnMissing = message.includes("payments.status")
-      && message.includes("does not exist");
-    if (!statusColumnMissing) throw error;
+    if (!isMissingPaymentsStatusColumn(error)) throw error;
 
     // Older installations may not yet have the payment-status migration.
     // Until the column exists, every stored payment is treated as captured.
