@@ -3,31 +3,31 @@ import { siteConfig } from '@/lib/config';
 const faqs = [
   {
     q: `What is the cost of laundry service in ${siteConfig.addressLocality}?`,
-    a: `${siteConfig.name} offers washing at ₹80/kg with a minimum order of 5 kg, ironing from ₹10 per piece, and transparent dry-cleaning prices. We provide free pickup and delivery across ${siteConfig.areas.join(', ')}.`,
+    a: `${siteConfig.name} offers washing at ₹80/kg with a minimum order of 5 kg, ironing, and transparent dry-cleaning prices. Drop-off service is available at our Banashankari shop.`,
   },
   {
     q: `Do you offer pickup and delivery laundry service near ${siteConfig.addressLocality}?`,
-    a: `Yes! ${siteConfig.name} provides free doorstep pickup and delivery laundry service in ${siteConfig.areas.join(', ')} and surrounding areas. Just message us on WhatsApp to schedule a pickup.`,
+    a: `Drop-off at our Banashankari shop is our primary service. Contact us on WhatsApp to check whether pickup and delivery can be arranged for your location and confirm any applicable charges.`,
   },
   {
-    q: `How do I book a laundry pickup with ${siteConfig.name}?`,
-    a: `Booking is simple — send a WhatsApp message to ${siteConfig.phone}. Our team will schedule a pickup at your convenience. We collect, wash/iron, and deliver back to your door within 24-48 hours.`,
+    q: `How do I submit clothes to ${siteConfig.name}?`,
+    a: `Visit our shop at ${siteConfig.address} or message us on WhatsApp at ${siteConfig.phone} to confirm the service and expected turnaround.`,
   },
   {
     q: `What areas does ${siteConfig.name} serve?`,
-    a: `We currently serve ${siteConfig.areas.join(', ')} and nearby areas in ${siteConfig.addressLocality}, ${siteConfig.addressRegion}. Contact us to check if we deliver to your location.`,
+    a: `We currently serve ${siteConfig.areas.join(', ')} and nearby areas in ${siteConfig.addressLocality}, ${siteConfig.addressRegion}. Contact us to check whether pickup and delivery can be arranged for your location.`,
   },
   {
     q: `What laundry services does ${siteConfig.name} offer?`,
-    a: `${siteConfig.name} offers washing at ₹80/kg (minimum 5 kg), ironing, dry cleaning for women's wear, household items and men's wear, plus free pickup and delivery. See our complete price list for every item.`,
+    a: `${siteConfig.name} offers washing at ₹80/kg (minimum 5 kg), ironing, dry cleaning for women's wear, household items and men's wear, with drop-off service at our Banashankari shop. See our complete price list for every item.`,
   },
   {
     q: 'How long does the laundry service take?',
-    a: `${siteConfig.name} offers same-day service for drop-offs made in the morning. For pickup & delivery orders, your clean clothes are returned within 24-48 hours.`,
+    a: `${siteConfig.name} offers same-day service for drop-offs made in the morning. Ask our team for the expected ready time when you submit your clothes.`,
   },
   {
     q: `What are ${siteConfig.name}'s shop timings?`,
-    a: `${siteConfig.name} is open ${siteConfig.hoursLabel}. You can visit our shop at ${siteConfig.address} or book a pickup via WhatsApp anytime.`,
+    a: `${siteConfig.name} is open ${siteConfig.hoursLabel}. You can visit our shop at ${siteConfig.address} or message us on WhatsApp for service information.`,
   },
 ];
 
