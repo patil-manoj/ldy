@@ -42,7 +42,7 @@ const faqJsonLd = {
       name: `What areas do you serve in ${siteConfig.addressRegion}?`,
       acceptedAnswer: {
         '@type': 'Answer',
-        text: `We currently serve ${siteConfig.areas.join(', ')} and nearby areas in ${siteConfig.addressLocality}, ${siteConfig.addressRegion}. Contact us to check if we deliver to your location.`,
+        text: `We currently serve ${siteConfig.areas.join(', ')} and nearby areas in ${siteConfig.addressLocality}, ${siteConfig.addressRegion}. Contact us to check whether pickup and delivery can be arranged for your location.`,
       },
     },
     {
