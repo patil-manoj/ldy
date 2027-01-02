@@ -70,6 +70,9 @@ $payment_status_check$;
 create index if not exists payments_status_received_idx
   on public.payments(status, received_at desc);
 
+-- Ensure PostgREST sees the payment-status column after this migration.
+notify pgrst, 'reload schema';
+
 insert into public.settings(key,value) values
   ('shop_name','Wash Nest'),
   ('shop_phone',''),
