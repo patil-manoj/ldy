@@ -1,8 +1,8 @@
 const steps = [
   {
     num: '01',
-    title: 'Book on WhatsApp',
-    description: 'Send us a message — it takes 30 seconds to schedule your pickup.',
+    title: 'Visit or Message Us',
+    description: 'Visit our Banashankari shop or message us to confirm the service and pricing for your clothes.',
     icon: (
       <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
@@ -12,8 +12,8 @@ const steps = [
   },
   {
     num: '02',
-    title: 'We Pick Up',
-    description: 'Our team collects your clothes right from your doorstep, hassle-free.',
+    title: 'Drop Off Your Clothes',
+    description: 'Hand over your clothes at the shop. We keep each customer’s clothes separate throughout the process.',
     icon: (
       <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <rect x="1" y="3" width="15" height="13" />
@@ -25,8 +25,8 @@ const steps = [
   },
   {
     num: '03',
-    title: 'Delivered Clean',
-    description: 'Fresh, clean clothes delivered back to your door — on time, every time.',
+    title: 'Collect When Ready',
+    description: 'Collect your freshly washed, dried, or ironed clothes from the shop when they are ready.',
     icon: (
       <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
