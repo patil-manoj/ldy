@@ -19,7 +19,7 @@ const services = [
     title: 'Ironing & Steam Press',
     description: 'Crisp, wrinkle-free clothes with professional steam pressing. Look sharp every day.',
     image: 'https://images.unsplash.com/photo-1696546760882-1d34a7af6800?auto=format&fit=crop&w=800&q=80',
-    price: 'From ₹10/piece',
+    price: 'Item-wise pricing',
     icon: (
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z" />
@@ -29,10 +29,10 @@ const services = [
     ),
   },
   {
-    title: 'Pickup & Delivery',
-    description: 'Free doorstep collection and delivery. Book on WhatsApp and we handle the rest.',
-    image: 'https://images.unsplash.com/photo-1663181191222-a20536e7419c?auto=format&fit=crop&w=800&q=80',
-    price: 'Free pickup',
+    title: 'Dry Cleaning',
+    description: 'Professional care for selected garments and household items. Contact us for item-wise rates and handling details.',
+    image: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=800&q=80',
+    price: 'Item-wise pricing',
     icon: (
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <rect x="1" y="3" width="15" height="13" />
@@ -63,7 +63,7 @@ export function Services() {
             <span className="gradient-text">needs</span>
           </h2>
           <p className="text-gray-500 max-w-xl mx-auto text-lg">
-            Professional laundry service in {siteConfig.addressLocality}. Washed, ironed, and delivered with care — all at affordable prices.
+            Professional laundry service in {siteConfig.addressLocality}. Bring your clothes to our shop for washing, ironing, and dry cleaning.
           </p>
         </div>
 
