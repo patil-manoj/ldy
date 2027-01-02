@@ -452,6 +452,27 @@ async function audit(env, actorId, action, entityType, entityId, details) {
   }
 }
 
+async function capturedPayments(env, window) {
+  const query = {
+    received_at: "gte." + window.start,
+    and: "(received_at.lt." + window.end + ")"
+  };
+  try {
+    return await allRows(env, "payments", Object.assign({}, query, {
+      status: "eq.captured"
+    }));
+  } catch (error) {
+    const message = String(error && error.message || "").toLowerCase();
+    const statusColumnMissing = message.includes("payments.status")
+      && message.includes("does not exist");
+    if (!statusColumnMissing) throw error;
+
+    // Older installations may not yet have the payment-status migration.
+    // Until the column exists, every stored payment is treated as captured.
+    return allRows(env, "payments", query);
+  }
+}
+
 async function dashboard(env) {
   const date = indiaDate(new Date());
   const window = indiaDateWindow(date);
@@ -459,7 +480,7 @@ async function dashboard(env) {
     receivedCount, readyCount, processingCount] = await Promise.all([
     rows(env, "orders", { order_date: "eq." + date, select: "*" }),
     rows(env, "orders", { select: "*,customers(id,name,phone,area,total_orders)", order: "created_at.desc", limit: 30 }),
-    allRows(env, "payments", { status: "eq.captured", received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
+    capturedPayments(env, window),
     exactCount(env, "customers", {}),
     allRows(env, "orders", { select: "amount_due", status: "neq.cancelled", payment_status: "in.(unpaid,partial)" }),
     exactCount(env, "orders", { status: "eq.received" }),
@@ -487,7 +508,7 @@ async function dailyReport(env, date) {
   const window = indiaDateWindow(date);
   const [orders, payments, expenses] = await Promise.all([
     rows(env, "orders", { order_date: "eq." + date, select: "*" }),
-    allRows(env, "payments", { status: "eq.captured", received_at: "gte." + window.start, and: "(received_at.lt." + window.end + ")" }),
+    capturedPayments(env, window),
     rows(env, "expenses", { date: "eq." + date, select: "*" })
   ]);
   const dayPayments = payments;
