@@ -5,9 +5,9 @@ import { CTABanner } from '@/components/CTABanner';
 import { siteConfig } from '@/lib/config';
 
 export const metadata: Metadata = {
-  title: `Laundry Services & Pricing in ${siteConfig.addressLocality} – Wash, Iron, Pickup & Delivery`,
+  title: `Laundry Services & Pricing in ${siteConfig.addressLocality} – Washing, Ironing & Dry Cleaning`,
   description:
-    `Laundry services in ${siteConfig.addressLocality}: washing at ₹80/kg (minimum 5 kg), ironing, dry cleaning, and free pickup & delivery. Serving ${siteConfig.areas.join(', ')}. Book on WhatsApp!`,
+    `Laundry services in ${siteConfig.addressLocality}: washing at ₹80/kg (minimum 5 kg), ironing, and dry cleaning. Drop off clothes at our Banashankari shop.`,
   alternates: { canonical: '/services/' },
 };
 
@@ -17,7 +17,7 @@ const servicePageJsonLd = {
   '@id': `${siteConfig.url}/services/#service`,
   url: `${siteConfig.url}/services/`,
   name: `Laundry services and pricing in ${siteConfig.addressLocality}`,
-  description: `Washing, ironing, dry cleaning, and free laundry pickup and delivery in ${siteConfig.areas.join(', ')}.`,
+  description: `Washing, ironing, and dry cleaning with drop-off service at our Banashankari shop.`,
   serviceType: 'Laundry Service',
   provider: {
     '@type': 'LocalBusiness',
@@ -35,7 +35,7 @@ const servicePageJsonLd = {
         itemListElement: [
           { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Mixed Clothes Washing (minimum 5 kg)' }, price: '80', priceCurrency: 'INR', unitCode: 'KGM' },
           { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Bedsheet Washing (up to 5 kg)' }, price: '400', priceCurrency: 'INR' },
-          { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Double Blanket Washing' }, price: '350', priceCurrency: 'INR' },
+          { '@type': 'Offer', itemOffered: { '@type': 'Service', name: 'Double Blanket Washing' }, price: '150', priceCurrency: 'INR' },
         ],
       },
       {
@@ -78,15 +78,15 @@ const servicesFaqJsonLd = {
       name: `How much does laundry cost in ${siteConfig.addressLocality}?`,
       acceptedAnswer: {
         '@type': 'Answer',
-        text: `At ${siteConfig.name}, washing is ₹80/kg with a minimum order of 5 kg. We also offer ironing and dry cleaning with the prices shown on this page. Pickup and delivery is free across ${siteConfig.areas.join(', ')}.`,
+        text: `At ${siteConfig.name}, washing is ₹80/kg with a minimum order of 5 kg. We also offer ironing and dry cleaning with the prices shown on this page. Drop-off service is available at our Banashankari shop.`,
       },
     },
     {
       '@type': 'Question',
-      name: 'Is pickup and delivery free?',
+      name: 'Can I arrange pickup and delivery?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: `Yes, ${siteConfig.name} offers completely free pickup and delivery for all laundry orders in ${siteConfig.areas.join(', ')} areas.`,
+        text: `Drop-off at our Banashankari shop is our primary service. Contact us to check pickup and delivery availability and any applicable charges.`,
       },
     },
     {
@@ -108,9 +108,9 @@ const pricing = [
     items: [
       ['Mixed Clothes (minimum 5 kg)', '₹80/kg'],
       ['Bedsheet (up to 5 kg)', '₹400'],
-      ['Blanket (Double)', '₹350'],
-      ['Blanket (Single)', '₹300'],
-      ['Comforter', '₹400'],
+      ['Blanket (Double)', '₹150'],
+      ['Blanket (Single)', '₹100'],
+      ['Comforter', '₹200'],
       ['Curtain (up to 5 kg)', '₹400'],
       ['Soft Toys (up to 4 kg)', '₹350'],
       ['Sofa Covers (up to 4 kg)', '₹350'],
@@ -162,7 +162,7 @@ const pricing = [
     accent: 'from-accent to-accent-dark',
     items: [
       ['Pants', '₹150'], ['Shirts', '₹150'], ['Dhoti', '₹150'], ['Pyjama Set', '₹300'],
-      ['Suit (2 pcs)', '₹350'], ['Suit (3 pcs)', '₹450'], ['Blazer', '₹300'],
+      ['Suit (2 pcs)', '₹350'], ['Suit (3 pcs)', '₹450'], ['Blazer', '₹350'],
       ['Jerkin / Jacket', '₹300'], ['Leather Jacket', '₹450'], ['Waistcoat', '₹200'],
     ],
   },

@@ -17,7 +17,7 @@ export function Footer() {
             </div>
             <p className="text-sm leading-relaxed text-gray-500 mb-6">
               Professional laundry &amp; ironing service in {siteConfig.addressLocality}, {siteConfig.addressRegion}.
-              Pickup &amp; delivery at your doorstep.
+              Drop off your clothes at our Banashankari shop.
             </p>
             <div className="rounded-xl overflow-hidden h-28">
               <img
@@ -43,7 +43,7 @@ export function Footer() {
             <ul className="space-y-3.5">
               <li className="text-sm text-gray-500">Wash &amp; Fold</li>
               <li className="text-sm text-gray-500">Ironing &amp; Steam Press</li>
-              <li className="text-sm text-gray-500">Pickup &amp; Delivery</li>
+              <li className="text-sm text-gray-500">Dry Cleaning</li>
               <li className="text-sm text-gray-500">Wash &amp; Iron</li>
             </ul>
           </div>
