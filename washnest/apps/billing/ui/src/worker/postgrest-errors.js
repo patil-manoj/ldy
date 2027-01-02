@@ -17,13 +17,13 @@ export function isMissingPaymentsStatusColumn(error) {
     current = current.cause;
   }
 
-  const code = parts.find((part) => MISSING_COLUMN_CODES.has(part));
-  if (code) return true;
-
   const message = parts.join(" ").toLowerCase();
   const referencesStatus = /payments\s*\.\s*status/.test(message)
     || (/payments/.test(message) && /status/.test(message));
-  const indicatesMissing = /does not exist|could not find|not found|unknown column|schema cache/.test(message);
+  if (!referencesStatus) return false;
 
-  return referencesStatus && indicatesMissing;
+  const code = parts.find((part) => MISSING_COLUMN_CODES.has(part));
+  if (code) return true;
+
+  return /does not exist|could not find|not found|unknown column|schema cache/.test(message);
 }
