@@ -66,7 +66,17 @@ Run only:
 
 in the Supabase SQL Editor. The migration adds staff profiles, audit records, bill counters and idempotency records; installs transactional billing functions; and revokes direct \`anon\` and \`authenticated\` access to business tables.
 
-If this migration was already applied before the payment-status column was added and the dashboard reports that payments.status is missing, run supabase/payments_status_compatibility_migration.sql once in the Supabase SQL Editor. The compatibility script preserves payment rows, marks existing payments as captured, and is safe to run when the column already exists.
+If this migration was already applied before the payment-status column was added and the dashboard reports that payments.status is missing, run supabase/payments_status_compatibility_migration.sql once in the Supabase SQL Editor. The compatibility script preserves payment rows, marks existing payments as captured, and is safe to run when the column already exists. It also asks PostgREST to reload its schema cache. Verify the column exists with:
+
+```sql
+select column_name, data_type, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'payments'
+  and column_name = 'status';
+```
+
+The query should return one row. Existing payments are assigned `captured`; no payment amounts or order balances are modified.
 
 ### Fresh project
 
